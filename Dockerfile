@@ -63,6 +63,12 @@ FROM node:22-slim AS node-runtime
 # ============================================
 FROM python:3.11-slim AS python-base
 
+# Build-time mirrors. Override with --build-arg when the default is slow or
+# blocked for you, e.g. --build-arg DEBIAN_MIRROR=http://deb.debian.org
+ARG DEBIAN_MIRROR=https://mirrors.tuna.tsinghua.edu.cn
+ARG PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple
+ENV PIP_INDEX_URL=${PIP_INDEX_URL}
+
 # Set environment variables
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -75,7 +81,9 @@ WORKDIR /app
 # Install system dependencies
 # Note: libgl1 and libglib2.0-0 are required for OpenCV (used by mineru)
 # Rust is required for building tiktoken and other packages without pre-built wheels
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN sed -i "s|http://deb.debian.org|${DEBIAN_MIRROR}|g" \
+        /etc/apt/sources.list.d/debian.sources /etc/apt/sources.list 2>/dev/null || true; \
+    apt-get -o Acquire::Retries=3 update && apt-get install -y --no-install-recommends \
     curl \
     git \
     build-essential \
@@ -102,6 +110,11 @@ RUN pip install --upgrade pip && \
 # Stage 3: Production Image
 # ============================================
 FROM python:3.11-slim AS production
+
+# Build-time mirrors (same knobs as python-base; override via --build-arg).
+ARG DEBIAN_MIRROR=https://mirrors.tuna.tsinghua.edu.cn
+ARG PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple
+ENV PIP_INDEX_URL=${PIP_INDEX_URL}
 
 # Labels
 LABEL maintainer="DeepTutor Team" \
@@ -132,7 +145,9 @@ WORKDIR /app
 #       installs with `pip install git+…`, which shells out to git. It is needed
 #       in *this* image and not in the runner: installing is a privileged
 #       main-app action, running is the runner's (Dockerfile.runner).
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN sed -i "s|http://deb.debian.org|${DEBIAN_MIRROR}|g" \
+        /etc/apt/sources.list.d/debian.sources /etc/apt/sources.list 2>/dev/null || true; \
+    apt-get -o Acquire::Retries=3 update && apt-get install -y --no-install-recommends \
     curl \
     ca-certificates \
     bash \

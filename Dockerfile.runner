@@ -18,12 +18,17 @@
 
 FROM python:3.11-slim
 
+# Build-time mirror; override with --build-arg DEBIAN_MIRROR=http://deb.debian.org
+ARG DEBIAN_MIRROR=https://mirrors.tuna.tsinghua.edu.cn
+
 # ----- Common CLI + data tooling -------------------------------------------
 # A pragmatic toolbelt for the kinds of shell tasks the model runs (clone a
 # repo, fetch a URL, grep code, slice JSON). numpy/pandas are installed via pip
 # so simple data crunching works out of the box. Trim this list if image size
 # matters more than coverage for your deployment.
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN sed -i "s|http://deb.debian.org|${DEBIAN_MIRROR}|g" \
+        /etc/apt/sources.list.d/debian.sources /etc/apt/sources.list 2>/dev/null || true; \
+    apt-get -o Acquire::Retries=3 update && apt-get install -y --no-install-recommends \
         git \
         curl \
         ca-certificates \
