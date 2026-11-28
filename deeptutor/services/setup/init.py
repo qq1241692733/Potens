@@ -24,7 +24,7 @@ _setup_logger = None
 DEFAULT_INTERFACE_SETTINGS = {
     # "snow" is the pure-white neutral theme, shown as "Default" in the UI.
     "theme": "snow",
-    "language": "en",
+    "language": "zh",
     "sidebar_description": "Agent-native test design",
     "sidebar_nav_order": {
         "start": ["/", "/history", "/knowledge-bases", "/notebooks"],

@@ -20,6 +20,8 @@ FROM python:3.11-slim
 
 # Build-time mirror; override with --build-arg DEBIAN_MIRROR=http://deb.debian.org
 ARG DEBIAN_MIRROR=https://mirrors.tuna.tsinghua.edu.cn
+ARG PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple
+ENV PIP_INDEX_URL=${PIP_INDEX_URL}
 
 # ----- Common CLI + data tooling -------------------------------------------
 # A pragmatic toolbelt for the kinds of shell tasks the model runs (clone a

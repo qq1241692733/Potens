@@ -67,7 +67,10 @@ FROM python:3.11-slim AS python-base
 # blocked for you, e.g. --build-arg DEBIAN_MIRROR=http://deb.debian.org
 ARG DEBIAN_MIRROR=https://mirrors.tuna.tsinghua.edu.cn
 ARG PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple
-ENV PIP_INDEX_URL=${PIP_INDEX_URL}
+ARG RUSTUP_DIST_SERVER=https://mirrors.tuna.tsinghua.edu.cn/rustup
+ENV PIP_INDEX_URL=${PIP_INDEX_URL} \
+    RUSTUP_DIST_SERVER=${RUSTUP_DIST_SERVER} \
+    RUSTUP_UPDATE_ROOT=${RUSTUP_DIST_SERVER}/rustup
 
 # Set environment variables
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -114,7 +117,10 @@ FROM python:3.11-slim AS production
 # Build-time mirrors (same knobs as python-base; override via --build-arg).
 ARG DEBIAN_MIRROR=https://mirrors.tuna.tsinghua.edu.cn
 ARG PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple
-ENV PIP_INDEX_URL=${PIP_INDEX_URL}
+ARG RUSTUP_DIST_SERVER=https://mirrors.tuna.tsinghua.edu.cn/rustup
+ENV PIP_INDEX_URL=${PIP_INDEX_URL} \
+    RUSTUP_DIST_SERVER=${RUSTUP_DIST_SERVER} \
+    RUSTUP_UPDATE_ROOT=${RUSTUP_DIST_SERVER}/rustup
 
 # Labels
 LABEL maintainer="DeepTutor Team" \
