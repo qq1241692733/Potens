@@ -1,0 +1,66 @@
+<!-- 公众号封面:900×383(2.35:1),导出为 PNG 后上传即可 -->
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="383" viewBox="0 0 900 383">
+  <defs>
+    <linearGradient id="wash" x1="0" y1="0" x2="0.55" y2="1">
+      <stop offset="0" stop-color="#173B32"/>
+      <stop offset="1" stop-color="#0E2822"/>
+    </linearGradient>
+  </defs>
+
+  <!-- 底色:深松绿,只做同色系微差,不用光斑、不吃霓虹高光 -->
+  <rect width="900" height="383" fill="url(#wash)"/>
+
+  <!-- 内嵌发丝线框,呼应图标上的那一层细边 -->
+  <rect x="22.5" y="22.5" width="855" height="338" rx="6" fill="none"
+        stroke="#F4EFE1" stroke-opacity="0.12" stroke-width="1"/>
+
+  <!-- 左上:标志(64 网格按 0.5625 缩放) + 字标 -->
+  <g transform="translate(64,50)">
+    <rect width="36" height="36" rx="7.6" fill="#F4EFE1"/>
+    <g transform="scale(0.5625)" fill="#14425E" fill-rule="evenodd">
+      <path d="M19.00,14.10A1.1,1.1 0 0 1 20.10,13.00H35.80A10.80,10.80 0 0 1 35.80,34.60H26.60V50.50A1.1,1.1 0 0 1 25.50,51.60H20.10A1.1,1.1 0 0 1 19.00,50.50ZM26.60,23.80A4.40,4.40 0 0 1 31.00,19.40H35.40A4.40,4.40 0 0 1 35.40,28.20H31.00A4.40,4.40 0 0 1 26.60,23.80Z"/>
+      <rect x="49.4" y="46.3" width="5" height="5.2" rx="0.9"/>
+    </g>
+  </g>
+  <text x="112" y="76" font-family="'Bahnschrift','Segoe UI',Segoe UI,sans-serif" font-size="27"
+        font-weight="300" letter-spacing="1.4" fill="#F4EFE1">potens</text>
+
+  <!-- 主标题 -->
+  <g font-family="'PingFang SC','Microsoft YaHei',sans-serif">
+    <text x="64" y="178" font-size="46" font-weight="600" letter-spacing="2" fill="#F4EFE1">智能体测试平台</text>
+    <text x="64" y="214" font-size="16" letter-spacing="2.2" fill="#8FA8BC">需求 · 测试点 · 用例 · 文档 —— 全链路可追溯</text>
+  </g>
+
+  <!-- 分隔细线 -->
+  <line x1="64" y1="240" x2="512" y2="240" stroke="#F4EFE1" stroke-opacity="0.16" stroke-width="1"/>
+
+  <text x="64" y="270" font-family="'PingFang SC','Microsoft YaHei',sans-serif" font-size="13"
+        letter-spacing="3.4" fill="#8FA8BC">POTENS · TRUSTED TEST ASSETS</text>
+
+  <!-- 右侧:流水线,只用工整的方块与细线 -->
+  <g font-family="'PingFang SC','Microsoft YaHei',sans-serif">
+    <line x1="654" y1="96" x2="654" y2="272" stroke="#F4EFE1" stroke-opacity="0.18" stroke-width="1"/>
+    <g font-size="15" fill="#F4EFE1" letter-spacing="3">
+      <g>
+        <rect x="649" y="92" width="10" height="10" rx="1.6" fill="none" stroke="#8FA8BC" stroke-width="1.4"/>
+        <text x="682" y="102">需求</text>
+        <text x="742" y="102" font-size="12" fill="#8FA8BC" letter-spacing="0.6">Requirement</text>
+      </g>
+      <g>
+        <rect x="649" y="150" width="10" height="10" rx="1.6" fill="none" stroke="#8FA8BC" stroke-width="1.4"/>
+        <text x="682" y="160">测试点</text>
+        <text x="760" y="160" font-size="12" fill="#8FA8BC" letter-spacing="0.6">Test Point</text>
+      </g>
+      <g>
+        <rect x="649" y="208" width="10" height="10" rx="1.6" fill="none" stroke="#8FA8BC" stroke-width="1.4"/>
+        <text x="682" y="218">用例</text>
+        <text x="742" y="218" font-size="12" fill="#8FA8BC" letter-spacing="0.6">Case</text>
+      </g>
+      <g>
+        <rect x="648" y="266" width="12" height="12" rx="1.8" fill="#F4EFE1"/>
+        <text x="682" y="277" font-weight="600">文档</text>
+        <text x="742" y="277" font-size="12" fill="#8FA8BC" letter-spacing="0.6">Doc</text>
+      </g>
+    </g>
+  </g>
+</svg>

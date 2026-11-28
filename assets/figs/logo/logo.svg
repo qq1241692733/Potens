@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Potens">
+  <rect width="64" height="64" rx="13.5" fill="#14425E"/>
+  <rect x="3.6" y="3.6" width="56.8" height="56.8" rx="10.4" fill="none" stroke="#F4EFE1" stroke-opacity="0.10" stroke-width="0.75"/>
+  <path fill="#F4EFE1" fill-rule="evenodd" d="M19.00,14.10A1.1,1.1 0 0 1 20.10,13.00H35.80A10.80,10.80 0 0 1 35.80,34.60H26.60V50.50A1.1,1.1 0 0 1 25.50,51.60H20.10A1.1,1.1 0 0 1 19.00,50.50ZM26.60,23.80A4.40,4.40 0 0 1 31.00,19.40H35.40A4.40,4.40 0 0 1 35.40,28.20H31.00A4.40,4.40 0 0 1 26.60,23.80Z"/>
+  <rect x="49.4" y="46.3" width="5.0" height="5.2" rx="0.9" fill="#F4EFE1"/>
+</svg>
