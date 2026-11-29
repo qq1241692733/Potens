@@ -19,7 +19,8 @@ RUN pip install --no-cache-dir -i "${PIP_INDEX_URL}" \
         "fastapi>=0.115,<1" \
         "uvicorn[standard]>=0.30,<1" \
         "httpx>=0.27,<1" \
-        "bcrypt>=4.1,<6"
+        "bcrypt>=4.1,<6" \
+        "python-multipart>=0.0.9,<0.1"
 
 WORKDIR /app
 COPY ops/__init__.py /app/ops/__init__.py

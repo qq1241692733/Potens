@@ -43,6 +43,20 @@ services:
       # One worker on purpose: SQLite + a single writer keeps trace ordering and
       # avoids lock contention. Scale up only with a Postgres backend store.
       - --workers=1
+      # Recycle the worker periodically: CPython's allocator rarely returns
+      # freed pages to the OS, so RSS creeps up over long runs. Gunicorn's
+      # max-requests restarts the worker and brings RSS back to baseline.
+      - --gunicorn-opts=--max-requests=500 --max-requests-jitter=50
+      # MLflow 3.x rejects unknown Host headers (DNS-rebinding guard). The
+      # gateway and the backend both reach it as http://mlflow:5000, which is
+      # not in the default allowlist (localhost + private IPs), so every call
+      # returned 403 "Invalid Host header". List the internal names explicitly;
+      # the server itself is never published to the host.
+      - --allowed-hosts=mlflow:5000,mlflow-gateway:5001,potens-mlflow:5000,localhost,127.0.0.1
+    environment:
+      # glibc creates one malloc arena per thread (64 MB virtual each) on
+      # multi-threaded servers, inflating RSS. Two are plenty for one worker.
+      MALLOC_ARENA_MAX: "2"
     volumes:
       - ./data/mlflow:/mlflow
     networks:

@@ -103,6 +103,15 @@ def _bootstrap() -> None:
                 file=sys.stderr,
             )
 
+        # `mlflow-tracing` (the slim tracing wheel) ships no tracking client, so
+        # mlflow/tracking/fluent.py::_get_experiment_id_from_env() raises
+        # NameError("MlflowClient") on *every* span start as soon as
+        # MLFLOW_EXPERIMENT_NAME is in the environment -- the span is then
+        # dropped and the call goes untraced. The active experiment is already
+        # pinned by set_experiment() above, so remove the variable and let span
+        # creation use the process-wide active experiment instead.
+        os.environ.pop("MLFLOW_EXPERIMENT_NAME", None)
+
         for module_name in _AUTOLOG_MODULES:
             try:
                 importlib.import_module(module_name).autolog(log_traces=True)

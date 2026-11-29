@@ -158,6 +158,12 @@ def stamp_trace_creation(body: bytes, identity: Identity) -> bytes:
     return json.dumps(payload, separators=(",", ":")).encode("utf-8")
 
 
+def _is_trace_artifact(path: str) -> bool:
+    """True for trace payload/attachment uploads inside the artifact store."""
+
+    return "/mlflow-artifacts/" in path and "/traces/" in path and "/artifacts/" in path
+
+
 def authorize(identity: Identity, method: str, path: str) -> str | None:
     """Return a denial reason, or ``None`` when the request may proceed."""
 
@@ -169,6 +175,14 @@ def authorize(identity: Identity, method: str, path: str) -> str | None:
 
     if identity.is_service:
         if method in {"DELETE", "PUT"}:
+            # Trace payloads are written as artifacts under
+            # /api/2.0/mlflow-artifacts/artifacts/<exp>/traces/<trace_id>/artifacts/...
+            # and the SDK *replaces* them (PUT) when it retries or flushes a
+            # buffered trace. That is ordinary tracing traffic, not a mutation
+            # of recorded objects, so it is the one write the service
+            # credential is allowed to make.
+            if method == "PUT" and _is_trace_artifact(path):
+                return None
             return "service credential may not delete or replace MLflow objects"
         return None
 
@@ -330,12 +344,19 @@ def filter_response(
         traces = payload.get("traces")
         if isinstance(traces, list):
             payload["traces"] = [t for t in traces if _trace_owner(t) == identity.username]
+        else:
+            payload["traces"] = []
         return payload
 
     if route.startswith("/traces/search") and isinstance(payload, dict):
         traces = payload.get("traces")
         if isinstance(traces, list):
             payload["traces"] = [t for t in traces if _trace_owner(t) == identity.username]
+        else:
+            # Nothing matched: MLflow omits the key entirely, and the console
+            # then dereferences `data.traces` on undefined and fails to render.
+            # Give it an empty list instead.
+            payload["traces"] = []
         return payload
 
     return payload
