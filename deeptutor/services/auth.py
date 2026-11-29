@@ -75,6 +75,7 @@ class TokenPayload:
     user_id: str = ""
     device_credential_id: str = ""
     device_session_nonce: str = ""
+    token_version: int = 0
 
 
 # ---------------------------------------------------------------------------
@@ -322,8 +323,8 @@ def create_token(
     """Create a signed JWT for the given username and role."""
     from jose import jwt
 
+    record = _load_users().get(username) or {}
     if not user_id:
-        record = _load_users().get(username) or {}
         user_id = str(record.get("id") or "")
 
     payload = {
@@ -332,6 +333,9 @@ def create_token(
         "uid": user_id,
         "dcid": device_credential_id,
         "dcs": device_session_nonce,
+        # Password/role changes bump this on the account; decode_token rejects
+        # tokens whose version no longer matches.
+        "tv": int(record.get("token_version", 0) or 0),
         "exp": datetime.now(timezone.utc) + timedelta(hours=TOKEN_EXPIRE_HOURS),
         "iat": datetime.now(timezone.utc),
     }
@@ -374,10 +378,15 @@ def decode_token(token: str) -> TokenPayload | None:
         username = payload.get("sub")
         if not username:
             return None
-        user_id = str(payload.get("uid") or "")
-        if not user_id:
-            record = _load_users().get(str(username)) or {}
-            user_id = str(record.get("id") or "")
+        record = _load_users().get(str(username)) or {}
+        if not record or record.get("disabled"):
+            return None
+        # Tokens issued before a password/role change carry a stale version.
+        # Checking it on every request gives immediate revocation without
+        # having to maintain a blacklist.
+        if int(payload.get("tv", 0) or 0) != int(record.get("token_version", 0) or 0):
+            return None
+        user_id = str(payload.get("uid") or "") or str(record.get("id") or "")
         device_credential_id = str(payload.get("dcid") or "")
         device_session_nonce = str(payload.get("dcs") or "")
         if device_credential_id:
@@ -395,6 +404,7 @@ def decode_token(token: str) -> TokenPayload | None:
             user_id=user_id,
             device_credential_id=device_credential_id,
             device_session_nonce=device_session_nonce,
+            token_version=int(record.get("token_version", 0) or 0),
         )
     except JWTError:
         return None
@@ -487,6 +497,10 @@ def authenticate(username: str, password: str) -> TokenPayload | None:
 
     record = users.get(username)
     if not record:
+        return None
+    # A disabled account must not be able to log in. decode_token also checks
+    # this flag so already-issued tokens stop working as well.
+    if isinstance(record, dict) and record.get("disabled"):
         return None
 
     hashed = record.get("hash", "") if isinstance(record, dict) else record

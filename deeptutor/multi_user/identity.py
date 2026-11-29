@@ -63,6 +63,7 @@ def _canonical_record(
             "created_at": utc_now(),
             "disabled": False,
             "avatar": "",
+            "token_version": 0,
         }
     if not isinstance(value, dict):
         return None
@@ -83,6 +84,8 @@ def _canonical_record(
         "disabled": bool(value.get("disabled", False)),
         "avatar": str(value.get("avatar") or ""),
         "preset": preset,
+        # Bumped on password/role change so previously issued JWTs stop working.
+        "token_version": int(value.get("token_version", 0) or 0),
     }
     if "book_permission" in value:
         record["book_permission"] = canonical_book_permission(value.get("book_permission"))
@@ -255,6 +258,9 @@ def save_user(
             "disabled": bool(existing.get("disabled", False)),
             "avatar": str(existing.get("avatar") or ""),
             "preset": effective_preset,
+            # Re-saving an existing account (e.g. admin resets its password)
+            # must invalidate JWTs issued before the change.
+            "token_version": (int(existing.get("token_version", 0) or 0) + 1) if existing else 0,
             "book_permission": canonical_book_permission(existing.get("book_permission")),
             "learner_profile": normalize_profile(existing.get("learner_profile")),
         }
@@ -398,6 +404,7 @@ def set_password(username: str, hashed_password: str) -> dict[str, Any] | None:
         if record is None:
             return None
         record["hash"] = hashed_password
+        record["token_version"] = int(record.get("token_version", 0) or 0) + 1
         _write_users(users)
         return deepcopy(record)
 
@@ -465,11 +472,15 @@ def set_role(username: str, role: Role) -> bool:
         raise ValueError("role must be 'admin' or 'user'")
     if not USERS_FILE.exists():
         return False
-    users = load_users()
-    if username not in users:
-        return False
-    users[username]["role"] = role
-    _write_users(users)
+    with _USERS_WRITE_LOCK:
+        users = load_users()
+        if username not in users:
+            return False
+        users[username]["role"] = role
+        # A role change must revoke the old JWT immediately, otherwise the old
+        # role claim stays valid until the token expires.
+        users[username]["token_version"] = int(users[username].get("token_version", 0) or 0) + 1
+        _write_users(users)
     return True
 
 

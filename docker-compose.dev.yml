@@ -12,7 +12,10 @@
 services:
   pocketbase:
     volumes:
-      - ./data/pocketbase:/pb/pb_data
+      # Keep the target in sync with docker-compose.yml: the upstream image
+      # uses /pb_data (no /pb/ prefix). Mounting at /pb/pb_data crashes on
+      # first start with "mkdir /pb_data: read-only file system".
+      - ./data/pocketbase:/pb_data
 
   deeptutor:
     build:

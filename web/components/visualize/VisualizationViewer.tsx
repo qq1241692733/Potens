@@ -282,6 +282,9 @@ function sanitizeSvg(raw: string): string {
 
   const STRIP = [
     "script",
+    // <style> CSS applies to the whole host document, not just the SVG, and
+    // can hide UI or cover buttons to hijack clicks (plus @import leaks).
+    "style",
     "foreignObject",
     "iframe",
     "object",
