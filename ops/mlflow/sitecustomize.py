@@ -39,8 +39,21 @@ def _enabled() -> bool:
     return os.environ.get("DEEPTUTOR_MLFLOW_ENABLED", "").strip().lower() in _TRUE_VALUES
 
 
+def _should_skip() -> bool:
+    """Don't instrument short-lived tooling processes.
+
+    ``sitecustomize`` runs for *every* interpreter in the container, including
+    the ``pip install`` that ``DEEPTUTOR_EXTRAS`` triggers at start-up.  Tracing
+    a package install is pointless and would slow it down, so skip the obvious
+    cases.
+    """
+
+    argv = [os.path.basename(str(arg)) for arg in sys.argv[:3]]
+    return any("pip" in arg for arg in argv)
+
+
 def _bootstrap() -> None:
-    if not _enabled():
+    if not _enabled() or _should_skip():
         return
 
     # These must be set before `import mlflow` to take effect.
@@ -63,7 +76,20 @@ def _bootstrap() -> None:
     try:
         # Upload traces on a background thread so LLM calls never block on the
         # tracking server; buffered traces are flushed on graceful shutdown.
-        os.environ.setdefault("MLFLOW_ENABLE_ASYNC_LOGGING", "true")
+        # MLflow reads TWO different switches: MLFLOW_ENABLE_ASYNC_LOGGING is
+        # for runs, MLFLOW_ENABLE_ASYNC_TRACE_LOGGING is the trace one (default
+        # on). Setting the run switch here was a no-op that made the comment a
+        # lie; set the trace switch so the intent is real and visible.
+        os.environ.setdefault("MLFLOW_ENABLE_ASYNC_TRACE_LOGGING", "true")
+
+        # Per-account attribution (see potens_tracing.py). Installed before
+        # autolog so the patched processor is in place for the first trace.
+        try:
+            from potens_tracing import install as install_potens_tracing
+
+            install_potens_tracing()
+        except Exception as exc:
+            print(f"[observability] per-account tracing unavailable ({exc})", file=sys.stderr)
 
         experiment = os.environ.get("MLFLOW_EXPERIMENT_NAME", "deeptutor")
         try:

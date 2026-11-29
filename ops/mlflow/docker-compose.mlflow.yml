@@ -1,0 +1,132 @@
+# ============================================
+# MLflow observability overlay — per-account LLM call tracing
+# ============================================
+# Adds two services next to the app, without publishing MLflow itself:
+#
+#   mlflow          the tracking server (SQLite + local artifacts, no host port)
+#   mlflow-gateway  identity-aware reverse proxy: the only way in, and the
+#                   thing that turns "one MLflow" into "one view per account"
+#
+# Usage (always with the base file, so the app joins the same network):
+#
+#   export POTENS_MLFLOW_SERVICE_TOKEN=$(openssl rand -hex 32)
+#   export POTENS_MLFLOW_PUBLIC_URL=http://<host>:5001
+#   python scripts/docker_compose.py \
+#     -f docker-compose.yml -f ops/mlflow/docker-compose.mlflow.yml up -d
+#
+# The app talks to the gateway with the service credential and stamps every
+# trace with the account that caused it (ops/mlflow/potens_tracing.py). The
+# console at http://<host>:5001 authenticates against Potens' own account files,
+# so there is no second registration.
+# ============================================
+
+services:
+  mlflow:
+    # Built locally from the PyPI mirror rather than pulled from ghcr: on a
+    # mainland host the ghcr pull repeatedly stalls past 15 minutes. Same
+    # release, pinned in ops/mlflow/server/Dockerfile.
+    build:
+      context: .
+      dockerfile: ops/mlflow/server/Dockerfile
+    image: potens-mlflow-server:3.18.0
+    container_name: potens-mlflow
+    restart: unless-stopped
+    command:
+      - mlflow
+      - server
+      - --host=0.0.0.0
+      - --port=5000
+      # SQLite is enough for trace metadata at this scale (thousands of calls a
+      # day). Artifacts stay on the mounted volume, not inside the container.
+      - --backend-store-uri=sqlite:////mlflow/db/mlflow.db
+      - --artifacts-destination=/mlflow/artifacts
+      # One worker on purpose: SQLite + a single writer keeps trace ordering and
+      # avoids lock contention. Scale up only with a Postgres backend store.
+      - --workers=1
+    volumes:
+      - ./data/mlflow:/mlflow
+    networks:
+      - deeptutor-network
+    # No `ports:` — the gateway is the only entry point, so the tracking server
+    # cannot be reached around the account check.
+    mem_limit: 1500m
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:5000/health', timeout=3).status == 200 else 1)"
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  mlflow-gateway:
+    build:
+      context: .
+      dockerfile: ops/mlflow/gateway/Dockerfile
+    image: potens-mlflow-gateway:latest
+    container_name: potens-mlflow-gateway
+    restart: unless-stopped
+    ports:
+      - "${POTENS_MLFLOW_PORT:-5001}:5001"
+    environment:
+      MLFLOW_UPSTREAM: http://mlflow:5000
+      POTENS_MLFLOW_EXPERIMENT: ${POTENS_MLFLOW_EXPERIMENT:-potens}
+      POTENS_MLFLOW_PUBLIC_URL: ${POTENS_MLFLOW_PUBLIC_URL:-}
+      # Shared-account source of truth — the same files the app writes.
+      POTENS_AUTH_DIR: /app/data/system/auth
+      POTENS_AUTH_SETTINGS: /app/data/user/settings/auth.json
+      # Credential the backend uses to upload traces. It is *not* an account:
+      # identity travels in each trace's potens_user tag.
+      POTENS_MLFLOW_SERVICE_USER: ${POTENS_MLFLOW_SERVICE_USER:-svc-deeptutor}
+      POTENS_MLFLOW_SERVICE_TOKEN: ${POTENS_MLFLOW_SERVICE_TOKEN:?set POTENS_MLFLOW_SERVICE_TOKEN (e.g. openssl rand -hex 32)}
+      POTENS_MLFLOW_SESSION_HOURS: ${POTENS_MLFLOW_SESSION_HOURS:-24}
+      POTENS_MLFLOW_COOKIE_SECURE: ${POTENS_MLFLOW_COOKIE_SECURE:-false}
+      LOG_LEVEL: ${POTENS_MLFLOW_LOG_LEVEL:-INFO}
+    volumes:
+      # Read-only: the gateway verifies accounts, it never edits them.
+      - ./data:/app/data:ro
+    depends_on:
+      mlflow:
+        condition: service_healthy
+    networks:
+      - deeptutor-network
+
+  deeptutor:
+    environment:
+      # The tracing client is optional in pyproject; declare it here so a
+      # container recreate re-installs it (pip cache lives on the data volume).
+      DEEPTUTOR_EXTRAS: observability
+      # Turn tracing on and point the SDK at the gateway (never at mlflow:5000
+      # directly: the gateway is what enforces attribution on writes).
+      DEEPTUTOR_MLFLOW_ENABLED: "true"
+      MLFLOW_TRACKING_URI: http://mlflow-gateway:5001
+      MLFLOW_TRACKING_USERNAME: ${POTENS_MLFLOW_SERVICE_USER:-svc-deeptutor}
+      MLFLOW_TRACKING_PASSWORD: ${POTENS_MLFLOW_SERVICE_TOKEN:?set POTENS_MLFLOW_SERVICE_TOKEN}
+      MLFLOW_EXPERIMENT_NAME: ${POTENS_MLFLOW_EXPERIMENT:-potens}
+      POTENS_MLFLOW_EXPERIMENT: ${POTENS_MLFLOW_EXPERIMENT:-potens}
+      # Read path for /api/observability/*: internal, no auth hop.
+      DEEPTUTOR_MLFLOW_SERVER_URL: http://mlflow:5000
+      POTENS_MLFLOW_PUBLIC_URL: ${POTENS_MLFLOW_PUBLIC_URL:-}
+      # Show up to which account each trace belongs; the hook resolves the rest
+      # per request.
+      POTENS_TRACE_DEFAULT_USER: system
+    volumes:
+      # /app is already on the backend's PYTHONPATH (Dockerfile supervisord), so
+      # these two files make Python import the hook at interpreter start —
+      # no application code changes, and removing them disables tracing.
+      - ./ops/mlflow/sitecustomize.py:/app/sitecustomize.py:ro
+      - ./ops/mlflow/potens_tracing.py:/app/potens_tracing.py:ro
+      # DEEPTUTOR_EXTRAS is resolved by reading the project's optional
+      # dependencies, and container start runs with /app as the working
+      # directory — so the checkout's pyproject (which declares the
+      # `observability` extra) has to win over the copy baked into the image.
+      - ./pyproject.toml:/app/pyproject.toml:ro
+    depends_on:
+      mlflow-gateway:
+        condition: service_started
+
+# The network itself is declared by the base compose file; referencing it here
+# is what puts both new services on the app's network. Do not redeclare it —
+# that would rename the network and orphan the running containers.

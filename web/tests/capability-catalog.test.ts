@@ -105,18 +105,32 @@ test("home capability menu uses the curated order and workspace boundaries", () 
     visible
       .filter((capability) => !capability.secondary)
       .map((capability) => capability.value),
-    ["", "ask_questions", "deep_question"],
+    ["", "ask_questions"],
   );
   assert.deepEqual(
     visible
       .filter((capability) => capability.secondary)
       .map((capability) => capability.value),
-    ["deep_solve", "immersive_watching"],
+    ["deep_solve"],
   );
   assert.equal(
     visible.some((capability) => capability.value === "immersive_reading"),
     false,
   );
+  // Learning-shaped loops stay resolvable by id for conversations that already
+  // use them, but are no longer offered as actions.
+  for (const retired of ["deep_question", "immersive_watching"]) {
+    assert.equal(
+      visible.some((capability) => capability.value === retired),
+      false,
+      `${retired} must not appear in the action menu`,
+    );
+    assert.equal(
+      merged.some((capability) => capability.value === retired),
+      true,
+      `${retired} must still be catalogued`,
+    );
+  }
 });
 
 test("catalog merging returns isolated turn presentation objects", () => {

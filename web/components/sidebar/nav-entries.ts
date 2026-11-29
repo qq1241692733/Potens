@@ -1,4 +1,5 @@
 import {
+  Activity,
   BookOpenText,
   BookText,
   ClipboardCheck,
@@ -172,6 +173,13 @@ export const SECONDARY_NAV: NavEntry[] = [
     label: 'Platform Highlights',
     icon: Sparkles,
     tooltipKey: 'Core features and engineering highlights of the platform.',
+    section: 'knowledge',
+  },
+  {
+    href: '/observability',
+    label: 'Observability',
+    icon: Activity,
+    tooltipKey: 'Per-account LLM call traces: latency, tokens and the full call detail.',
     section: 'knowledge',
   },
   { href: '/settings', label: 'Settings', icon: Settings, section: 'knowledge' },

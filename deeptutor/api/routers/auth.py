@@ -65,6 +65,8 @@ from deeptutor.services.auth import (
     set_avatar,
     set_learner_profile,
     set_role,
+    user_limit_message,
+    user_limit_policy,
 )
 from deeptutor.services.auth import (
     get_learner_profile as load_learner_profile,
@@ -194,6 +196,16 @@ class AuthStatusResponse(BaseModel):
     avatar: str = ""
     preset: AccountPreset | None = None
     learning_policy: dict | None = None
+    # Account cap surfaced to the sign-in page and the admin roster, so both can
+    # explain the refusal before the user types anything. ``max_users == 0``
+    # means unlimited and the remaining fields stay neutral.
+    max_users: int = 0
+    user_count: int = 0
+    remaining: int | None = None
+    user_limit_reached: bool = False
+    # Shared account advertised once the cap is reached; never sent when the
+    # operator has not configured one.
+    public_account: dict | None = None
 
 
 class UserInfo(BaseModel):
@@ -569,6 +581,7 @@ async def auth_status(
             preset="standard",
         )
 
+    policy = user_limit_policy()
     token = _extract_token(authorization, dt_token)
     payload = decode_token(token) if token else None
     avatar = ""
@@ -599,6 +612,11 @@ async def auth_status(
         avatar=avatar,
         preset=preset,
         learning_policy=learning_policy,
+        max_users=policy["max_users"],
+        user_count=policy["user_count"],
+        remaining=policy["remaining"],
+        user_limit_reached=policy["limit_reached"],
+        public_account=policy["public_account"],
     )
 
 
@@ -789,6 +807,13 @@ async def register(body: RegisterRequest) -> dict:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Username already taken",
+        )
+
+    limit = user_limit_policy()
+    if limit["limit_reached"]:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=user_limit_message(limit),
         )
 
     add_user(body.username, body.password)
@@ -1227,6 +1252,13 @@ async def admin_create_user(
             detail="Username already taken",
         )
 
+    limit = user_limit_policy()
+    if limit["limit_reached"]:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=user_limit_message(limit),
+        )
+
     add_user(body.username, body.password, preset=body.preset)
     user_id = ""
     role = "user"
@@ -1345,6 +1377,20 @@ async def admin_import_users(
                     "username": validated.username,
                     "ok": False,
                     "error": "Username already taken",
+                }
+            )
+            continue
+        # Re-checked per row: the cap can be crossed midway through a roster,
+        # and the remaining rows must fail with the same explanation a single
+        # creation would give rather than a generic error.
+        limit = user_limit_policy()
+        if limit["limit_reached"]:
+            results.append(
+                {
+                    "index": index,
+                    "username": validated.username,
+                    "ok": False,
+                    "error": user_limit_message(limit),
                 }
             )
             continue

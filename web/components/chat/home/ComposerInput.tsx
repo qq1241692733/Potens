@@ -71,7 +71,7 @@ interface ComposerInputProps {
   onOpenPersonaSelector?: () => void;
   /**
    * Override the default placeholder. When unset, falls back to the
-   * main chat ("How can I help you today?") / visualize defaults.
+   * main chat ("Describe a requirement, paste a doc, or ask about a failure.") / visualize defaults.
    */
   placeholder?: string;
   /**
@@ -429,7 +429,7 @@ export const ComposerInput = memo(
         ? t(
             "Describe the chart, diagram, or animation you want to visualize...",
           )
-        : t("How can I help you today?"));
+        : t("Describe a requirement, paste a doc, or ask about a failure."));
     // The Tab hint used to be a separate pill under the textarea — its own
     // block that appeared and disappeared as the offer came and went,
     // nudging the composer's height around it. Rendered as an overlay over

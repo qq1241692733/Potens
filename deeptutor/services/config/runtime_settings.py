@@ -84,6 +84,16 @@ DEFAULT_AUTH_SETTINGS: dict[str, Any] = {
     "password_hash": "",
     "token_expire_hours": 24,
     "cookie_secure": False,
+    # Account cap. Counts every account in the store, including the bootstrap
+    # administrator above and any shared/public account — so ``3`` means "three
+    # people can sign in, no more". ``0`` disables the cap (the shipped default,
+    # which keeps existing single-user deployments unchanged).
+    "max_users": 0,
+    # The shared account advertised to whoever hits the cap. A plain ``user``
+    # account an administrator created; its password is shown on the sign-in
+    # page once the cap is reached. Both halves are required to advertise it.
+    "public_username": "",
+    "public_password": "",
 }
 
 DEFAULT_INTEGRATIONS_SETTINGS: dict[str, Any] = {
@@ -1209,6 +1219,10 @@ class RuntimeSettingsService:
             "username": _string(settings.get("username")) or "admin",
             "password_hash": _string(settings.get("password_hash")),
             "token_expire_hours": max(1, _coerce_int(settings.get("token_expire_hours"), 24)),
+            # Negative limits would read as "already full"; clamp to unlimited.
+            "max_users": max(0, _coerce_int(settings.get("max_users"), 0)),
+            "public_username": _string(settings.get("public_username")),
+            "public_password": _string(settings.get("public_password")),
             "cookie_secure": _coerce_bool(settings.get("cookie_secure"), False),
         }
 

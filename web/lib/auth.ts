@@ -18,6 +18,16 @@ export interface AuthStatus {
   preset?: "standard" | "learner" | "custom" | null;
   /** Avatar marker: "", "icon:<name>:<color>", or "img:<version>". */
   avatar?: string;
+  /**
+   * Account cap from `auth.json` (`max_users`, 0 = unlimited) and how much of
+   * it is used. The shared account is only advertised once the cap is hit, so
+   * the sign-in page and the admin roster can explain the refusal up front.
+   */
+  max_users?: number;
+  user_count?: number;
+  remaining?: number | null;
+  user_limit_reached?: boolean;
+  public_account?: { username: string; password: string } | null;
   learning_policy?: {
     age_band: string;
     locked_persona: string;

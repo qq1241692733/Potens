@@ -775,7 +775,7 @@ export default function ChatWorkspace({
   // the heading stays stable while they're on the page. State (not useMemo)
   // because the random pick would otherwise mismatch SSR ↔ client hydration.
   const [welcomeGreeting, setWelcomeGreeting] = useState<string>(
-    "What would you like to learn?",
+    "What would you like to test?",
   );
   useEffect(() => {
     const hour = new Date().getHours();
@@ -783,26 +783,26 @@ export default function ChatWorkspace({
     if (hour >= 5 && hour < 12) {
       bucket = [
         "Good morning.",
-        "Morning — let's learn something.",
-        "What would you like to learn?",
+        "Morning — what are we testing?",
+        "What would you like to test?",
       ];
     } else if (hour >= 12 && hour < 17) {
       bucket = [
         "Good afternoon.",
-        "Afternoon — what's on your mind?",
-        "What would you like to learn?",
+        "Afternoon — what's on the board?",
+        "What would you like to test?",
       ];
     } else if (hour >= 17 && hour < 22) {
       bucket = [
         "Good evening.",
-        "Evening — what shall we explore?",
-        "What would you like to learn?",
+        "Evening — what needs running?",
+        "What would you like to test?",
       ];
     } else {
       bucket = [
         "It's late today.",
-        "Burning the midnight oil?",
-        "What would you like to learn?",
+        "Still running tests?",
+        "What would you like to test?",
       ];
     }
     setWelcomeGreeting(bucket[Math.floor(Math.random() * bucket.length)]);

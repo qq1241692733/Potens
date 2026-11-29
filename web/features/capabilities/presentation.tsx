@@ -96,7 +96,8 @@ export const CHAT_CAPABILITIES: ChatCapabilityDef[] = [
   {
     value: "ask_questions",
     label: "Ask Questions",
-    description: "Let the model ask you questions to fill in missing context",
+    description:
+      "Ask for the missing scope, data, and acceptance criteria before designing cases",
     icon: CircleHelp,
     allowedTools: [
       "brainstorm",
@@ -117,6 +118,10 @@ export const CHAT_CAPABILITIES: ChatCapabilityDef[] = [
     icon: PenLine,
     allowedTools: ["web_search", "exec"],
     defaultTools: ["web_search", "exec"],
+    // A learning-shaped loop: it asks the model to author graded questions,
+    // which is not what this product does. Kept resolvable by id for anyone
+    // who already has a conversation on it, hidden from the action menu.
+    legacy: true,
   },
   {
     value: "deep_research",
@@ -130,8 +135,7 @@ export const CHAT_CAPABILITIES: ChatCapabilityDef[] = [
   {
     value: "visualize",
     label: "Visualize",
-    description:
-      "Generate charts, diagrams, interactive pages, or math animations",
+    description: "Generate charts, diagrams, and interactive pages",
     icon: BarChart3,
     allowedTools: [],
     defaultTools: [],
@@ -144,6 +148,8 @@ export const CHAT_CAPABILITIES: ChatCapabilityDef[] = [
     allowedTools: ["web_search", "exec", "reason"],
     defaultTools: [],
     secondary: true,
+    // Course material, not test work: no longer offered from the menu.
+    legacy: true,
   },
   {
     value: "course_study",

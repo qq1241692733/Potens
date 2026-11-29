@@ -12,7 +12,8 @@ import {
 import { BrandSlogan } from "@/components/auth/BrandSlogan";
 
 function LoginPageContent() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const isZh = Boolean(i18n.language?.startsWith("zh"));
   const router = useRouter();
   const searchParams = useSearchParams();
   const next = normalizeInternalReturnPath(searchParams.get("next"));
@@ -31,6 +32,16 @@ function LoginPageContent() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  // Account cap advertised by the backend once every seat is taken: the
+  // operator points new people at the shared account instead of leaving them
+  // stuck on a sign-in form they can never get through.
+  const [accountLimit, setAccountLimit] = useState<{
+    reached: boolean;
+    used: number;
+    max: number;
+    publicUsername: string;
+    publicPassword: string;
+  } | null>(null);
 
   useEffect(() => {
     // If already authenticated, skip login
@@ -38,6 +49,15 @@ function LoginPageContent() {
       if (status?.authenticated) {
         router.replace(resolvedNext());
         return;
+      }
+      if (status?.user_limit_reached) {
+        setAccountLimit({
+          reached: true,
+          used: status.user_count ?? 0,
+          max: status.max_users ?? 0,
+          publicUsername: status.public_account?.username ?? "",
+          publicPassword: status.public_account?.password ?? "",
+        });
       }
       // No users registered yet — send straight to the registration page
       checkIsFirstUser().then((first) => {
@@ -92,6 +112,34 @@ function LoginPageContent() {
       {registered && (
         <div className="mb-4 rounded-lg border border-green-500/30 bg-green-500/10 px-4 py-3 text-sm text-green-600 dark:text-green-400">
           {t("Account created! Sign in to continue.")}
+        </div>
+      )}
+
+      {/* Account cap: shown to anyone who lands here after every seat is
+          taken, so the shared account is discoverable without an admin. */}
+      {accountLimit?.reached && (
+        <div className="mb-4 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-700 dark:text-amber-400">
+          <p className="font-medium">
+            {isZh
+              ? `账号数量已达上限（${accountLimit.used}/${accountLimit.max}）`
+              : `Account limit reached (${accountLimit.used}/${accountLimit.max})`}
+          </p>
+          {accountLimit.publicUsername ? (
+            <p className="mt-1 leading-6">
+              {isZh ? "请使用公共账号登录：" : "Sign in with the shared account: "}
+              <span className="font-mono font-medium">
+                {accountLimit.publicUsername}
+              </span>
+              {accountLimit.publicPassword ? (
+                <>
+                  <span className="opacity-60"> / </span>
+                  <span className="font-mono font-medium">
+                    {accountLimit.publicPassword}
+                  </span>
+                </>
+              ) : null}
+            </p>
+          ) : null}
         </div>
       )}
 

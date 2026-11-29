@@ -230,10 +230,10 @@ export default function StarterSuggestions({
             <Sparkles size={11} strokeWidth={1.8} />
           )}
           {view.kind === "working"
-            ? t("Finding what to explore next...")
+            ? t("Looking at what to pick up next...")
             : view.kind === "ready"
               ? t("Suggest something else")
-              : t("Suggest what to explore next")}
+              : t("Suggest what to do next")}
         </button>
 
         {view.kind === "idle" && view.note === "error" && (

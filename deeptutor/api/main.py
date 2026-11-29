@@ -518,6 +518,7 @@ from deeptutor.api.routers import (
     mcp_settings,
     memory,
     notebook,
+    observability,
     outputs,
     partner_groups,
     partners,
@@ -584,6 +585,14 @@ app.include_router(knowledge.router, prefix="/api", tags=["knowledge-bases"], de
 app.include_router(imports.router, prefix="/api/imports", tags=["imports"], dependencies=_auth)
 app.include_router(
     dashboard.router, prefix="/api/dashboard", tags=["dashboard"], dependencies=_auth
+)
+# Per-account LLM call traces (MLflow). Owner-scoped in the router: a normal
+# account can only read its own calls, admins may pick an account.
+app.include_router(
+    observability.router,
+    prefix="/api/observability",
+    tags=["observability"],
+    dependencies=_auth,
 )
 app.include_router(
     mastery_path.router,
