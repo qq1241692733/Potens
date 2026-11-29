@@ -46,7 +46,7 @@ services:
       # Recycle the worker periodically: CPython's allocator rarely returns
       # freed pages to the OS, so RSS creeps up over long runs. Gunicorn's
       # max-requests restarts the worker and brings RSS back to baseline.
-      - --gunicorn-opts=--max-requests=500 --max-requests-jitter=50
+      - --uvicorn-opts=--limit-max-requests=500 --limit-max-requests-jitter=50
       # MLflow 3.x rejects unknown Host headers (DNS-rebinding guard). The
       # gateway and the backend both reach it as http://mlflow:5000, which is
       # not in the default allowlist (localhost + private IPs), so every call
