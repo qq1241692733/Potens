@@ -621,7 +621,7 @@ async def get_trace_resource(run_id: str, item_id: int, name: str, sha1: str):
 async def exec_overview(days: int = Query(default=14, ge=1, le=90)):
     store = get_webauto_store()
     overview = store.exec_overview(days=days)
-    runs, total = store.list_exec_runs(limit=8)
+    runs, total = store.list_exec_runs(limit=8, exclude_kind="api")
     overview["recent_runs"] = runs
     overview["total_runs"] = total
     overview["apps"] = len(store.list_apps())

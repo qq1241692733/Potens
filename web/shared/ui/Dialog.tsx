@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { X } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { IconButton } from "./IconButton";
 import { cn } from "./styles";
 
@@ -46,13 +47,14 @@ export function Dialog({
   description,
   footer,
   size = "md",
-  closeLabel = "Close",
+  closeLabel,
   closeOnBackdrop = true,
   closeOnEscape = true,
   busy = false,
   alert = false,
   className,
 }: DialogProps) {
+  const { t } = useTranslation();
   const dialogRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const descriptionId = useId();
@@ -64,9 +66,13 @@ export function Dialog({
     document.body.style.overflow = "hidden";
     const frame = requestAnimationFrame(() => {
       const root = dialogRef.current;
+      // The close button must never be the initial focus: its tooltip would
+      // pop open over the dialog content on every open.
       const target =
         root?.querySelector<HTMLElement>("[data-autofocus]") ??
-        root?.querySelector<HTMLElement>(FOCUSABLE) ??
+        Array.from(root?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? []).find(
+          (element) => !element.hasAttribute("data-dialog-close"),
+        ) ??
         root;
       target?.focus();
     });
@@ -160,10 +166,12 @@ export function Dialog({
             ) : null}
           </div>
           <IconButton
-            label={closeLabel}
+            label={closeLabel ?? t("Close", { defaultValue: "Close" })}
             icon={<X aria-hidden className="h-4 w-4" />}
             size="sm"
             disabled={busy}
+            tooltipDisabled
+            dialogClose
             onClick={onClose}
           />
         </header>

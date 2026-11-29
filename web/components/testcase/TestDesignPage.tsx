@@ -775,6 +775,7 @@ error: ${error}`;
           }}
           footer={
             <Button
+              data-autofocus=""
               onClick={() => {
                 browserStorage.writeRaw("local", "testcase.onboarded.v1", "1");
                 setShowOnboarding(false);
@@ -784,36 +785,41 @@ error: ${error}`;
             </Button>
           }
         >
-          <ol className="space-y-3 text-sm text-muted-foreground">
-            <li>
-              <span className="font-medium text-foreground">
-                {t("testcase.onboard1Title", { defaultValue: "1. Prepare the material" })}
-              </span>
-              <br />
-              {t("testcase.onboard1", {
-                defaultValue: "Fill in the test objective, paste requirements documents, or attach knowledge bases / knowledge Wikis.",
-              })}
-            </li>
-            <li>
-              <span className="font-medium text-foreground">
-                {t("testcase.onboard2Title", { defaultValue: "2. Extract test points (review first, recommended)" })}
-              </span>
-              <br />
-              {t("testcase.onboard2", {
-                defaultValue:
-                  "The AI first analyzes the requirements and extracts test points with source quotes; you can also choose to generate cases directly.",
-              })}
-            </li>
-            <li>
-              <span className="font-medium text-foreground">
-                {t("testcase.onboard3Title", { defaultValue: "3. Review and generate" })}
-              </span>
-              <br />
-              {t("testcase.onboard3", {
-                defaultValue:
-                  "Approve, edit, or reject test points in Test Point Review, then select them and generate cases in one click — cases are automatically linked to their source quotes.",
-              })}
-            </li>
+          <ol className="space-y-2.5">
+            {[
+              {
+                title: t("testcase.onboard1Title", { defaultValue: "1. Prepare the material" }),
+                body: t("testcase.onboard1", {
+                  defaultValue: "Fill in the test objective, paste requirements documents, or attach knowledge bases / knowledge Wikis.",
+                }),
+              },
+              {
+                title: t("testcase.onboard2Title", {
+                  defaultValue: "2. Extract test points (review first, recommended)",
+                }),
+                body: t("testcase.onboard2", {
+                  defaultValue:
+                    "The AI first analyzes the requirements and extracts test points with source quotes; you can also choose to generate cases directly.",
+                }),
+              },
+              {
+                title: t("testcase.onboard3Title", { defaultValue: "3. Review and generate" }),
+                body: t("testcase.onboard3", {
+                  defaultValue:
+                    "Approve, edit, or reject test points in Test Point Review, then select them and generate cases in one click — cases are automatically linked to their source quotes.",
+                }),
+              },
+            ].map((step) => (
+              <li
+                key={step.title}
+                className="rounded-xl border border-border/70 bg-muted/30 px-4 py-3"
+              >
+                <p className="text-sm font-semibold text-foreground">{step.title}</p>
+                <p className="mt-1 text-[13px] leading-5 text-muted-foreground">
+                  {step.body}
+                </p>
+              </li>
+            ))}
           </ol>
         </Dialog>
       )}

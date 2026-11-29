@@ -12,6 +12,12 @@ export interface IconButtonProps extends Omit<
   icon: ReactNode;
   size?: "sm" | "md" | "lg";
   tooltipSide?: "top" | "right" | "bottom" | "left";
+  /** Keep the accessible label but skip the visual bubble (useful for
+   *  controls such as a dialog close button that must not steal attention). */
+  tooltipDisabled?: boolean;
+  /** Marks the button as a dialog dismissal so containers can skip it when
+   *  assigning initial focus. */
+  dialogClose?: boolean;
 }
 
 const sizes = {
@@ -27,6 +33,8 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(
       icon,
       size = "md",
       tooltipSide = "bottom",
+      tooltipDisabled = false,
+      dialogClose = false,
       className,
       type = "button",
       ...props
@@ -34,11 +42,16 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(
     ref,
   ) {
     return (
-      <Tooltip label={label} side={tooltipSide} disabled={props.disabled}>
+      <Tooltip
+        label={label}
+        side={tooltipSide}
+        disabled={props.disabled || tooltipDisabled}
+      >
         <button
           ref={ref}
           type={type}
           aria-label={label}
+          data-dialog-close={dialogClose ? "" : undefined}
           className={cn(
             "inline-flex shrink-0 items-center justify-center text-muted-foreground transition-colors duration-[var(--motion-fast)] hover:bg-muted hover:text-foreground",
             "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",

@@ -22,6 +22,7 @@ export function PointFormFields({
   value,
   onChange,
   scenarios,
+  autoFocusTitle = false,
 }: {
   value: {
     title: string;
@@ -33,22 +34,28 @@ export function PointFormFields({
   };
   onChange: (next: Partial<typeof value>) => void;
   scenarios: TestScenario[];
+  autoFocusTitle?: boolean;
 }) {
   const { t } = useTranslation();
   return (
     <div className="space-y-3">
       <div>
-        <label className="mb-1 block text-xs font-medium text-muted-foreground">
+        <label className="mb-1 block text-sm font-medium text-foreground">
           {t("testpoint.field.title", { defaultValue: "Title" })}
+          <span className="ml-0.5 text-destructive" aria-hidden="true">
+            *
+          </span>
         </label>
         <input
+          data-autofocus={autoFocusTitle ? "" : undefined}
+          aria-required
           className={cn(FILTER_INPUT_CLASS, "w-full")}
           value={value.title}
           onChange={(e) => onChange({ title: e.target.value })}
         />
       </div>
       <div>
-        <label className="mb-1 block text-xs font-medium text-muted-foreground">
+        <label className="mb-1 block text-sm font-medium text-foreground">
           {t("testpoint.field.intent", { defaultValue: "Test intent" })}
         </label>
         <textarea
@@ -59,7 +66,7 @@ export function PointFormFields({
       </div>
       <div className="grid grid-cols-2 gap-3">
         <div>
-          <label className="mb-1 block text-xs font-medium text-muted-foreground">
+          <label className="mb-1 block text-sm font-medium text-foreground">
             {t("testpoint.field.module", { defaultValue: "Module" })}
           </label>
           <input
@@ -69,7 +76,7 @@ export function PointFormFields({
           />
         </div>
         <div>
-          <label className="mb-1 block text-xs font-medium text-muted-foreground">
+          <label className="mb-1 block text-sm font-medium text-foreground">
             {t("testpoint.field.scenario", { defaultValue: "Scenario" })}
           </label>
           <Select
@@ -92,7 +99,7 @@ export function PointFormFields({
           />
         </div>
         <div>
-          <label className="mb-1 block text-xs font-medium text-muted-foreground">
+          <label className="mb-1 block text-sm font-medium text-foreground">
             {t("testpoint.field.category", { defaultValue: "Test category" })}
           </label>
           <Select
@@ -107,7 +114,7 @@ export function PointFormFields({
           />
         </div>
         <div>
-          <label className="mb-1 block text-xs font-medium text-muted-foreground">
+          <label className="mb-1 block text-sm font-medium text-foreground">
             {t("testpoint.field.priority", { defaultValue: "Priority" })}
           </label>
           <Select
@@ -209,9 +216,10 @@ export function PointEditDialog({
           value={form}
           onChange={(next) => setForm((cur) => ({ ...cur, ...next }))}
           scenarios={scenarios}
+          autoFocusTitle
         />
         <div>
-          <label className="mb-1 block text-xs font-medium text-muted-foreground">
+          <label className="mb-1 block text-sm font-medium text-foreground">
             {t("testpoint.field.addQuote", { defaultValue: "Add a source quote (optional; paste the original text verbatim)" })}
           </label>
           <textarea
@@ -287,6 +295,7 @@ export function PointAddDialog({
           value={form}
           onChange={(next) => setForm((cur) => ({ ...cur, ...next }))}
           scenarios={scenarios}
+          autoFocusTitle
         />
         {error && <InlineAlert tone="danger">{error}</InlineAlert>}
       </div>

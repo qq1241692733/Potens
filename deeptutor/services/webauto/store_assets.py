@@ -724,10 +724,16 @@ class AssetStoreMixin:
         status: str = "",
         suite_id: int | None = None,
         script_id: int | None = None,
+        exclude_kind: str = "",
         limit: int = 50,
         offset: int = 0,
     ) -> tuple[list[dict[str, Any]], int]:
         where, params = [], []
+        if exclude_kind:
+            # API-automation runs share this table (kind='api'); the Web
+            # overview must not count them as Playwright executions.
+            where.append("r.kind != ?")
+            params.append(exclude_kind)
         if status:
             where.append("r.status = ?")
             params.append(status)

@@ -261,6 +261,7 @@ function CaseLibraryPageInner() {
   );
 
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const hasFilters = FILTER_KEYS.some((key) => filters[key] !== "");
 
   return (
     <div className="mx-auto flex h-full w-full max-w-7xl flex-col gap-4 overflow-hidden p-4 lg:p-6">
@@ -274,11 +275,18 @@ function CaseLibraryPageInner() {
           </h1>
           <p className="text-xs text-muted-foreground">
             {stats
-              ? t("testcase.librarySummary", {
-                  defaultValue: "{{total}} cases · {{modules}} modules",
-                  total: stats.total,
-                  modules: stats.module_count,
-                })
+              ? hasFilters
+                ? t("testcase.librarySummaryFiltered", {
+                    defaultValue: "{{shown}} shown · {{total}} total · {{modules}} modules",
+                    shown: total,
+                    total: stats.total,
+                    modules: stats.module_count,
+                  })
+                : t("testcase.librarySummary", {
+                    defaultValue: "{{total}} cases · {{modules}} modules",
+                    total: stats.total,
+                    modules: stats.module_count,
+                  })
               : " "}
           </p>
         </div>

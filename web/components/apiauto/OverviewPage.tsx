@@ -203,16 +203,18 @@ export default function OverviewPage() {
                 <ul className="space-y-2">
                   {jobs.map((j) => (
                     <li key={j.id}>
-                      <Link href={`/api-automation/generate?job=${j.id}`} className="block rounded-lg border border-border px-3 py-2 hover:border-primary/40">
+                      <Link href={`/api-automation/cases?job=${encodeURIComponent(j.id)}`} className="block rounded-lg border border-border px-3 py-2 hover:border-primary/40">
                         <div className="flex items-center justify-between text-xs">
                           <span className="font-mono">{j.id}</span>
                           <span className="text-muted-foreground">{fmtTime(j.created_at, lang)}</span>
                         </div>
                         <div className="mt-1 text-xs text-muted-foreground">
-                          {tt("aa.ov.jobLine", "{{n}} cases · ✓{{p}} · defects {{d}} · {{t}} tokens", "{{n}} 条 · 通过 {{p}} · 缺陷 {{d}} · {{t}} token", {
+                          {tt("aa.ov.jobLine", "Persisted {{n}} · remaining {{r}} · ✓{{p}} · defects {{d}} · skipped {{s}} · {{t}} tokens", "入库 {{n}} 条 · 现存 {{r}} 条 · 通过 {{p}} · 缺陷 {{d}} · 跳过同名 {{s}} · {{t}} token", {
                             n: j.case_ids.length,
+                            r: j.cases_remaining ?? 0,
                             p: (j.stats.passed ?? 0) + (j.stats.repaired ?? 0),
                             d: j.stats.defect ?? 0,
+                            s: j.stats.skipped_existing ?? 0,
                             t: j.tokens_used,
                           })}
                         </div>

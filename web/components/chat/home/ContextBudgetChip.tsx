@@ -242,6 +242,9 @@ export default function ContextBudgetChip({
         }`}
       >
         <UsageRing share={usedShare} />
+        <span className="text-[11px] font-normal text-current opacity-80">
+          {t("contextBudget.chipLabel", { defaultValue: "Context" })}
+        </span>
         <span>{usedPercentLabel}</span>
       </button>
 

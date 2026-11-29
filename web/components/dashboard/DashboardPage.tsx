@@ -215,9 +215,13 @@ export default function DashboardPage() {
             {reviewBatch && (
               <Link
                 href={`/test-points?batch=${encodeURIComponent(reviewBatch.id)}`}
-                className="flex items-center gap-1 text-xs text-primary hover:underline"
+                className={`flex items-center gap-1 text-xs hover:underline ${
+                  reviewPending > 0 ? "text-primary" : "text-muted-foreground"
+                }`}
               >
-                {t("dashboard.gotoReview", { defaultValue: "Open review" })}
+                {reviewPending > 0
+                  ? t("dashboard.gotoReview", { defaultValue: "Open review" })
+                  : t("dashboard.viewReview", { defaultValue: "View review result" })}
                 <ArrowRight className="h-3 w-3" aria-hidden />
               </Link>
             )}
@@ -399,7 +403,7 @@ function DistributionBar({
 }) {
   return (
     <>
-      <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-muted">
+      <div className="flex h-3 w-full overflow-hidden rounded-full bg-muted">
         {segments
           .filter((s) => s.count > 0)
           .map((s) => (
@@ -417,6 +421,11 @@ function DistributionBar({
             <span aria-hidden className={cn("h-2 w-2 rounded-full", s.accent)} />
             <span>{s.label}</span>
             <span className="tabular-nums text-foreground">{s.count}</span>
+            {s.count > 0 && total > 0 ? (
+              <span className="tabular-nums text-muted-foreground">
+                {Math.round((s.count / total) * 100)}%
+              </span>
+            ) : null}
           </li>
         ))}
       </ul>

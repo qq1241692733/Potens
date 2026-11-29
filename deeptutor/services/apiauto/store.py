@@ -1283,6 +1283,25 @@ class ApiStoreMixin:
             rows = self._conn.execute(f"SELECT * FROM api_gen_jobs{where} ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
         return [self._api_gen_row(r) for r in rows]
 
+    def api_count_cases_by_job(self, job_ids: list[str]) -> dict[str, int]:
+        """How many of a generation job's cases are still present in the library.
+
+        A finished job keeps its original ``case_ids`` forever, so showing that
+        number alone makes a deleted/cleaned library look like lost generation
+        output. One grouped query keeps the overview cheap (no N+1).
+        """
+        if not job_ids:
+            return {}
+        placeholders = ",".join("?" for _ in job_ids)
+        with self._lock:
+            rows = self._conn.execute(
+                f"SELECT gen_job_id, COUNT(*) FROM api_cases"
+                f" WHERE gen_job_id IN ({placeholders}) AND status != 'archived'"
+                " GROUP BY gen_job_id",
+                job_ids,
+            ).fetchall()
+        return {r[0]: int(r[1] or 0) for r in rows}
+
     def api_record_ai_usage(self, kind: str, tokens: int, *, actor: str = "", detail: dict[str, Any] | None = None) -> None:
         """Book tokens of a one-shot AI call (analysis / editing) against the daily budget."""
         if int(tokens or 0) <= 0:

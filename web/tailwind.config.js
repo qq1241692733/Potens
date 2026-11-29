@@ -20,6 +20,10 @@ module.exports = {
     './pages/**/*.{js,ts,jsx,tsx,mdx}',
     './components/**/*.{js,ts,jsx,tsx,mdx}',
     './features/**/*.{js,ts,jsx,tsx,mdx}',
+    // Colour tokens such as CATEGORY_ACCENT live in lib/*.ts as plain strings.
+    // Without scanning lib/, Tailwind never emits those background utilities
+    // and every distribution bar/dot renders transparent.
+    './lib/**/*.{js,ts,jsx,tsx,mdx}',
     './shared/**/*.{js,ts,jsx,tsx,mdx}',
     './app/**/*.{js,ts,jsx,tsx,mdx}',
   ],

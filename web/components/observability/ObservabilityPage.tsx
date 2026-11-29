@@ -24,7 +24,7 @@ import {
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 
-import { Button, cn } from "@/shared/ui";
+import { Button, cn, Skeleton } from "@/shared/ui";
 import {
   getHandoffUrl,
   getObservabilityStatus,
@@ -91,12 +91,14 @@ function KpiCard({
   value,
   hint,
   tone,
+  loading = false,
 }: {
   icon: React.ReactNode;
   label: string;
   value: string;
   hint?: string;
   tone?: "warning" | "danger";
+  loading?: boolean;
 }) {
   return (
     <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4">
@@ -115,8 +117,16 @@ function KpiCard({
         </span>
         {label}
       </div>
-      <p className="mt-2 text-xl font-semibold tabular-nums text-foreground">{value}</p>
-      {hint && <p className="mt-0.5 text-[11px] text-muted-foreground">{hint}</p>}
+      {loading ? (
+        <Skeleton className="mt-2 h-7 w-20" />
+      ) : (
+        <p className="mt-2 text-xl font-semibold tabular-nums text-foreground">{value}</p>
+      )}
+      {hint ? (
+        <p className="mt-0.5 text-[11px] text-muted-foreground">{hint}</p>
+      ) : loading ? (
+        <p className="mt-1 text-[11px] text-muted-foreground">加载中…</p>
+      ) : null}
     </div>
   );
 }
@@ -320,18 +330,21 @@ export default function ObservabilityPage() {
               label={t("observability.kpiCalls", { defaultValue: "Calls" })}
               value={formatNumber(summary?.calls)}
               hint={data?.owner === ALL_ACCOUNTS ? t("observability.allAccounts", { defaultValue: "All accounts" }) : undefined}
+              loading={loading && !data}
             />
             <KpiCard
               icon={<Coins className="h-4 w-4" />}
               label={t("observability.kpiTokens", { defaultValue: "Tokens" })}
               value={formatNumber(summary?.tokens_total)}
               hint={`in ${formatNumber(summary?.tokens_input)} · out ${formatNumber(summary?.tokens_output)}`}
+              loading={loading && !data}
             />
             <KpiCard
               icon={<Timer className="h-4 w-4" />}
               label={t("observability.kpiLatency", { defaultValue: "Avg latency" })}
               value={formatLatency(summary?.latency_avg_ms)}
               hint={`P95 ${formatLatency(summary?.latency_p95_ms)}`}
+              loading={loading && !data}
             />
             <KpiCard
               icon={summary && summary.errors > 0 ? <AlertTriangle className="h-4 w-4" /> : <Gauge className="h-4 w-4" />}
@@ -339,6 +352,7 @@ export default function ObservabilityPage() {
               value={formatNumber(summary?.errors)}
               hint={summary ? `${(summary.error_rate * 100).toFixed(1)}%` : undefined}
               tone={summary && summary.errors > 0 ? "danger" : undefined}
+              loading={loading && !data}
             />
           </div>
 

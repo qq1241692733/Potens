@@ -455,6 +455,7 @@ export interface GenJob {
     env?: number;
     uncertain?: number;
     dropped?: number;
+    skipped_existing?: number;
     pending_expectations?: number;
     tokens?: number;
     llm_calls?: number;
@@ -462,6 +463,7 @@ export interface GenJob {
   };
   log: { t: number; level: "info" | "warn" | "error" | string; msg: string }[];
   case_ids: number[];
+  cases_remaining?: number;
   tokens_used: number;
   status: "queued" | "running" | "done" | "error" | "cancelled" | string;
   error: string;

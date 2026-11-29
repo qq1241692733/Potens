@@ -1270,7 +1270,12 @@ async def generate_preview(payload: GenerateRequest):
 
 @router.get("/generate/jobs")
 async def list_gen_jobs(limit: int = Query(default=30, le=100)):
-    return {"jobs": _store().api_list_gen_jobs(limit)}
+    store = _store()
+    jobs = store.api_list_gen_jobs(limit)
+    remaining = store.api_count_cases_by_job([j["id"] for j in jobs])
+    for job in jobs:
+        job["cases_remaining"] = remaining.get(job["id"], 0)
+    return {"jobs": jobs}
 
 
 @router.get("/generate/jobs/{job_id}")
