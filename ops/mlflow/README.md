@@ -128,6 +128,17 @@ curl -u alice:'<密码>' -X POST http://127.0.0.1:5001/api/3.0/mlflow/traces/sea
 
 这一节是 Windows 上的完整步骤，按顺序做即可。
 
+> ⚡ **多用户（网关）模式下不用手敲下面这些步骤**。直接一条命令拉起整条链路：
+>
+> ```bash
+> bash ops/mlflow/deeptutor-traced.sh start
+> ```
+>
+> PowerShell 用 `powershell -File ops\mlflow\deeptutor-traced.ps1 start`。
+> 它会启动 MLflow `:5000` → 身份网关 `:5001` → 后端 `:8001` → 前端 `:4001`，
+> 已运行的会自动跳过；另支持 `stop` / `status` / `restart`。
+> 下面的手工步骤保留给需要单独排障的场景。
+
 ### 0. 先起一个 MLflow 服务
 
 追踪数据需要有个地方收。本机最省事的起法（`uvx` 用隔离环境，不污染项目依赖）：
