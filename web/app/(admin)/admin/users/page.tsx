@@ -81,6 +81,15 @@ export default function AdminUsersPage() {
   const [createError, setCreateError] = useState("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+  // Account cap from the backend (`max_users`, 0 = unlimited). Full means the
+  // roster cannot grow: the shared account below is the way in for anyone else.
+  const [accountLimit, setAccountLimit] = useState<{
+    reached: boolean;
+    used: number;
+    max: number;
+    publicUsername: string;
+    publicPassword: string;
+  } | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -113,6 +122,17 @@ export default function AdminUsersPage() {
         return;
       }
       setCurrentUser(status.username ?? null);
+      if (status.max_users && status.max_users > 0) {
+        setAccountLimit({
+          reached: Boolean(status.user_limit_reached),
+          used: status.user_count ?? 0,
+          max: status.max_users,
+          publicUsername: status.public_account?.username ?? "",
+          publicPassword: status.public_account?.password ?? "",
+        });
+      } else {
+        setAccountLimit(null);
+      }
       void load();
     });
   }, [router, load]);
@@ -299,18 +319,22 @@ export default function AdminUsersPage() {
             <div className="flex shrink-0 items-center gap-2">
               <button
                 onClick={() => setShowImportDialog(true)}
+                disabled={Boolean(accountLimit?.reached)}
                 className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm
                            border border-[var(--border)] text-[var(--foreground)]
-                           hover:bg-[var(--card)] transition-colors"
+                           hover:bg-[var(--card)] transition-colors
+                           disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent"
               >
                 <Upload size={14} />
                 {t("import.title", { defaultValue: "Import users" })}
               </button>
               <button
                 onClick={openCreateDialog}
+                disabled={Boolean(accountLimit?.reached)}
                 className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm
                            border border-[var(--border)] text-[var(--foreground)]
-                           hover:bg-[var(--card)] transition-colors"
+                           hover:bg-[var(--card)] transition-colors
+                           disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent"
               >
                 <UserPlus size={14} />
                 {t("Add user")}
@@ -336,6 +360,50 @@ export default function AdminUsersPage() {
         {actionError && (
           <div className="mb-4 rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-600 dark:text-red-400">
             {actionError}
+          </div>
+        )}
+
+        {accountLimit && (
+          <div
+            className={`mb-4 rounded-lg border px-4 py-3 text-sm ${
+              accountLimit.reached
+                ? "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400"
+                : "border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)]"
+            }`}
+          >
+            <p className="font-medium">
+              {lang === "zh"
+                ? `账号配额：${accountLimit.used}/${accountLimit.max}`
+                : `Account quota: ${accountLimit.used}/${accountLimit.max}`}
+            </p>
+            {accountLimit.reached && (
+              <p className="mt-1 leading-6">
+                {lang === "zh"
+                  ? "已达上限，无法再创建账号。请把公共账号发给需要使用的人："
+                  : "The cap is reached, so no more accounts can be created. Share the public account with anyone who needs access: "}
+                {accountLimit.publicUsername ? (
+                  <>
+                    <span className="font-mono font-medium">
+                      {accountLimit.publicUsername}
+                    </span>
+                    {accountLimit.publicPassword ? (
+                      <>
+                        <span className="opacity-60"> / </span>
+                        <span className="font-mono font-medium">
+                          {accountLimit.publicPassword}
+                        </span>
+                      </>
+                    ) : null}
+                  </>
+                ) : (
+                  <span>
+                    {lang === "zh"
+                      ? "（尚未在 auth.json 配置 public_username / public_password）"
+                      : "(public_username / public_password are not set in auth.json)"}
+                  </span>
+                )}
+              </p>
+            )}
           </div>
         )}
 

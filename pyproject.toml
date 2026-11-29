@@ -286,6 +286,13 @@ dev = [
 ]
 
 # Everything: server + partners + non-E2EE matrix + math-animator + dev tools.
+# MLflow tracing client for the observability stack (ops/mlflow). Optional by
+# design: the app never imports it, and the bootstrap hook degrades to
+# "tracing disabled" when it is missing. In containers it is installed on start
+# via ``DEEPTUTOR_EXTRAS=observability`` (see ops/mlflow/docker-compose.mlflow.yml)
+# so that recreating the container does not silently lose tracing.
+observability = ["mlflow-tracing>=3.0,<4.0"]
+
 all = [
     "deeptutor[partners]",
     "deeptutor[matrix]",

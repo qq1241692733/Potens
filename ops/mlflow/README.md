@@ -3,6 +3,125 @@
 把后端每一次 LLM 调用（OpenAI / Anthropic 兼容 SDK）的 trace 上报到
 MLflow 服务器，**不修改任何业务代码**。
 
+在多用户部署里，它还会把每条 trace 归到**发起调用的账号**名下，并让 MLflow
+与 Potens 共用一套账号 —— 见下一节。
+
+---
+
+## 多用户：与 Potens 共用一套账号
+
+MLflow 开源版**没有用户概念**：一个服务端，所有 trace 混在一起。自带的
+`--app-name basic-auth` 会另建一套账号（存在 MLflow 自己的库里），意味着
+“在 Potens 注册一次、再去 MLflow 注册一次”，两边永远不会同步。本方案不用它，
+而是加一层**身份网关**，直接读 Potens 的账号文件。
+
+### 组成
+
+| 组件 | 作用 | 是否对外 |
+|---|---|---|
+| `potens_tracing.py` | 解释器启动钩子：给每条 trace 打上账号标签 | 进程内 |
+| `sitecustomize.py` | 打开 autolog 并加载上面的钩子 | 进程内 |
+| `gateway/`（`mlflow-gateway`） | 身份网关 + 反向代理 + 按账号隔离 | 是，`:5001` |
+| `mlflow` | 追踪服务器（SQLite + 本地 artifacts） | **否**，只在 docker 内网 |
+
+### 一次调用发生了什么
+
+```
+浏览器/任务 → 后端请求上下文（ContextVar 记着当前账号）
+            → mlflow.openai.autolog 创建 trace
+            → 钩子在“创建 trace 的同一上下文”里写入：
+                 tags.potens_user / potens_user_id / potens_role
+                 metadata.mlflow.trace.user / mlflow.trace.session
+            → 以服务凭据上传到 gateway
+            → gateway 校验服务凭据；缺 potens_user 的记为 unknown（不静默丢）
+```
+
+读取时反过来：gateway 给**每一条** trace 查询强加
+`tags.potens_user = "<当前账号>"`；按 id 直接取别人的 trace 返回 **404**
+（不返回 403，避免泄露“这条 trace 存在”）。
+
+> 为什么钩子打在 trace 创建处而不是上传处：上传默认走异步线程，请求上下文
+> （ContextVar）已经丢了；创建 trace 发生在发起调用的协程里，账号才是对的。
+
+### 账号同步
+
+网关读的是 Potens 自己的文件，不是副本：
+
+| 文件 | 用途 |
+|---|---|
+| `data/system/auth/users.json` | 账号 + bcrypt 哈希 + 角色 |
+| `data/system/auth/auth_secret` | HS256 密钥，用于校验 Potens 的 JWT |
+| `data/user/settings/auth.json` | `enabled` 开关 + 引导管理员（哈希在设置里） |
+
+由此得到的行为：
+
+- **注册即生效**：在 Potens 注册后立刻能用同一口令登录 MLflow 控制台；
+- **禁用即失效**：`disabled=true` 的账号，连已签发的会话和 JWT 都会在下次请求被拒；
+- **单点登录**：`/api/observability/handoff` 签发 120 秒的 Potens JWT，
+  网关 `/sso?t=...` 验签后种下自己的会话 cookie，不用再输一次密码；
+- **单用户模式**：`auth.enabled=false` 时网关按 `local-admin` 放行，与产品行为一致。
+
+### 部署
+
+```bash
+cd /data/projects/deeptutor
+
+# 1) 服务凭据（后端上传 trace 用，不是账号）
+export POTENS_MLFLOW_SERVICE_TOKEN=$(openssl rand -hex 32)
+# 2) 浏览器能访问到的网关地址（“完整控制台”按钮用）
+export POTENS_MLFLOW_PUBLIC_URL=http://<服务器IP>:5001
+
+# 3) 叠加启动（两台新容器，不动原有服务）
+python scripts/docker_compose.py \
+  -f docker-compose.yml -f ops/mlflow/docker-compose.mlflow.yml up -d
+```
+
+网关镜像只有 FastAPI/httpx/bcrypt（几十 MB），**不会触发主应用镜像重建**。
+主应用侧的 `mlflow-tracing` 由 `DEEPTUTOR_EXTRAS=observability` 在容器启动时
+安装（compose 已声明），所以重建容器不会丢。
+
+### 验证
+
+```bash
+curl -s http://127.0.0.1:5001/health | python -m json.tool
+# {"status":"ok","auth_enabled":true,"users":3,...}
+
+# 用 Potens 账号取自己的 trace（Basic 认证，SDK/curl 同款）
+curl -u alice:'<密码>' -X POST http://127.0.0.1:5001/api/3.0/mlflow/traces/search \
+  -H 'content-type: application/json' \
+  -d '{"locations":[{"type":"MLFLOW_EXPERIMENT","mlflow_experiment":{"experiment_id":"<id>"}}],"max_results":10}'
+```
+
+产品内：侧边栏 **调用观测**（`/observability`）—— 调用次数、Token、时延、
+错误率、按天曲线、按账号统计（管理员），点开某一行看 span 树与输入输出。
+
+### 运维
+
+| 目的 | 操作 |
+|---|---|
+| 关闭追踪 | 叠加文件里去掉 `DEEPTUTOR_MLFLOW_ENABLED`（或设 `false`）重启后端 |
+| 临时停网关 | `docker compose stop mlflow-gateway`；后端照常工作，trace 异步重试 |
+| 换实验名 | `POTENS_MLFLOW_EXPERIMENT`（网关与后端必须一致） |
+| 清理数据 | `data/mlflow/`（SQLite + artifacts）；停容器后整目录备份/删除 |
+| 调整会话时长 | `POTENS_MLFLOW_SESSION_HOURS`（默认 24） |
+| HTTPS 下登录 | `POTENS_MLFLOW_COOKIE_SECURE=true` |
+
+### 已知边界
+
+1. **仍是单个实验**：所有账号写进 `potens` 这一个实验，靠 tag 隔离。
+   MLflow UI 里切“实验”分不开账号，按账号筛选要用 `tags.potens_user`；
+   独立视图请看 `/observability`。
+2. **MLflow UI 的 “User” 列显示上传者**（`svc-deeptutor`）。MLflow 把
+   `mlflow.user` 定义为“谁创建了 trace”（系统账号），把
+   `mlflow.trace.user` 定义为“请求属于谁”。钩子写的是后者（语义正确），
+   前者由 MLflow 掌管，改不动也不该改。
+3. **服务凭据可伪造归属**：它能写任意 `potens_user`，这是“一个进程服务多个
+   账号”的必然代价。它只发给后端容器，不进浏览器。
+4. **网关只读 `data`**：它不能改密码、不能建号 —— 账号管理仍然只有 Potens 一处。
+5. **没有按账号配额/限流**：MLflow 侧不做，需要的话在网关按 tag 计数。
+6. **Anthropic 流式无 trace**、裸 HTTP provider 无 trace 等 SDK 限制，与单用户
+   模式相同，见文末“已知边界”。
+
 ---
 
 ## Windows 本地部署（非 Docker）
@@ -141,30 +260,41 @@ engine、以及所有 worker 子进程（继承同一份环境变量）都会自
 
 ---
 
-## Docker 部署（⚠️ 尚未就绪）
+## Docker 部署
 
-**这条路目前走不通，先别照下面做。** 仓库里缺少三个必要文件：
+用叠加文件启动，不修改基础 compose：
 
-1. `docker-compose.mlflow.yml` —— README 下文引用了它，但文件不存在
-2. `pyproject.toml` 里的 `observability` extra —— 不存在
-3. `sitecustomize.py:58` 提示用户设 `DEEPTUTOR_EXTRAS=observability`，但因为
-   第 2 条缺失，`scripts/install_extras.py:122` 会判为 Unknown extra，
-   打印一行警告后**静默跳过**（你以为装了，其实没装）
+```bash
+python scripts/docker_compose.py \
+  -f docker-compose.yml -f ops/mlflow/docker-compose.mlflow.yml up -d
+```
 
-设计意图（缺的 1、2 项补齐后应该长这样）：
+叠加文件做四件事：
 
 ```
-docker-compose.mlflow.yml（叠加文件）
-  ├─ 环境变量 DEEPTUTOR_EXTRAS=observability
-  │    → 容器启动时安装 mlflow-tracing
-  ├─ 单文件挂载 ./ops/mlflow/sitecustomize.py → /app/sitecustomize.py（只读）
-  │    → /app 已在后端 PYTHONPATH 上（Dockerfile supervisord 配置）
-  └─ MLFLOW_TRACKING_URI / USERNAME / PASSWORD → 指向 MLflow 服务器
+ops/mlflow/docker-compose.mlflow.yml
+  ├─ mlflow          追踪服务器（SQLite + artifacts，无宿主端口）
+  ├─ mlflow-gateway  身份网关（:5001），唯一入口
+  ├─ deeptutor 环境变量：
+  │    DEEPTUTOR_MLFLOW_ENABLED=true
+  │    MLFLOW_TRACKING_URI=http://mlflow-gateway:5001
+  │    DEEPTUTOR_MLFLOW_SERVER_URL=http://mlflow:5000   （读路径）
+  └─ deeptutor 挂载：
+       ./ops/mlflow/sitecustomize.py  → /app/sitecustomize.py  （只读）
+       ./ops/mlflow/potens_tracing.py → /app/potens_tracing.py （只读）
+       → /app 已在后端 PYTHONPATH 上（Dockerfile supervisord 配置），
+         Python 启动时自动 import，业务代码零改动
 ```
 
 > 为什么不直接设容器级 `PYTHONPATH`？Dockerfile 里 supervisord 的
 > `[program:backend] environment=PYTHONPATH="/app"` 会覆盖容器级
 > PYTHONPATH，所以只能挂载到 `/app`。
+
+> `mlflow-tracing` 由叠加文件里的 `DEEPTUTOR_EXTRAS=observability` 在容器启动时
+> 安装（对应 `pyproject.toml` 的 `observability` extra）。故意没装时，
+> `sitecustomize.py` 只打印一行提示并跳过，**不会影响启动**。
+
+多用户相关的账号、隔离、运维细节见本文开头的「多用户」一节。
 
 ---
 
@@ -212,12 +342,11 @@ autolog 只产出 SDK 粒度的扁平 span，**不带** agent / stage / 轮次�
 带 `session_id` / `turn_id` / `source`(capability)；`logging/context.py`
 带 `capability` / `stage`。
 
-**4. 异步开关的变量名对不上（待修）**
+**4. 异步开关（已修）**
 
-`sitecustomize.py:66` 设的是 `MLFLOW_ENABLE_ASYNC_LOGGING`，但按 MLflow
-源码那是 **Run 日志**的开关；trace 的是
-`MLFLOW_ENABLE_ASYNC_TRACE_LOGGING`（默认已开）。当前结果碰巧正确
-（trace 异步本来就是默认），但代码与注释不符，排查问题时容易误导。
+`sitecustomize.py` 原先设的是 `MLFLOW_ENABLE_ASYNC_LOGGING`，那是 **Run 日志**
+的开关；trace 的是 `MLFLOW_ENABLE_ASYNC_TRACE_LOGGING`。现在设的是后者
+（默认本就为 true），代码与注释一致。
 
 **5. trace 内含消息原文**
 

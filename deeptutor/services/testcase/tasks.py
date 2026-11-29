@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
+import contextvars
 import logging
 import time
 from typing import Any
@@ -49,6 +50,13 @@ class TestcaseTask:
         self.progress: dict[str, int] = {"cases": 0, "points": 0, "scripts": 0}
         self._task: asyncio.Task | None = None
         self._runner: Callable[[TestcaseTask], Awaitable[dict[str, Any]]] | None = None
+        # The submitter's contextvars snapshot. A queued task is launched later
+        # from whatever task frees the last slot, and ``asyncio.create_task``
+        # copies the *current* context — so without this, a task queued by user
+        # B would resolve user A's workspace (whichever turn happened to finish
+        # first) and write there. Captured in ``start()``, replayed in
+        # ``_launch()``.
+        self._context: contextvars.Context | None = None
 
     def cancel(self) -> bool:
         """Request cooperative cancellation (queued tasks drop out of the
@@ -107,6 +115,7 @@ class TestcaseTaskRegistry:
     ) -> TestcaseTask:
         entry = TestcaseTask(task_id, kind=kind, objective=objective, meta=meta)
         entry._runner = runner
+        entry._context = contextvars.copy_context()
         async with self._lock:
             self._tasks[task_id] = entry
             self._evict_finished()
@@ -157,8 +166,34 @@ class TestcaseTaskRegistry:
                     self._evict_finished()
                     self._pump_queue_unlocked()
 
-        entry._task = asyncio.create_task(run())
+        entry._task = self._spawn(run(), entry._context)
         asyncio.create_task(tap())
+
+    @staticmethod
+    def _spawn(run: Any, context: contextvars.Context | None) -> asyncio.Task:
+        """Create the runner task inside ``context`` when one was captured.
+
+        ``asyncio.create_task`` copies the context that is active *at creation
+        time*. For a task launched straight from ``start()`` that is already
+        the submitter's; for one pumped off the queue it is the context of the
+        task that just finished, which belongs to a different account. Running
+        the creation inside the captured copy fixes the queued case without
+        changing the immediate one.
+        """
+
+        def _create() -> asyncio.Task:
+            return asyncio.create_task(run)
+
+        if context is None:
+            return _create()
+        try:
+            return context.run(_create)
+        except RuntimeError:
+            # Context already entered elsewhere (should not happen: each task
+            # owns its own copy). Fall back to the ambient context rather than
+            # dropping the task entirely.
+            logger.warning("Captured context unavailable; launching task in ambient context")
+            return _create()
 
     def _pump_queue_unlocked(self) -> None:
         while self._queue and self._running_count_unlocked() < self._max_concurrent:

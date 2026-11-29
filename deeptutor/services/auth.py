@@ -183,6 +183,63 @@ def list_users() -> list[dict]:
     return list_user_info(AUTH_USERNAME, AUTH_PASSWORD_HASH)
 
 
+def user_limit_policy() -> dict[str, Any]:
+    """Account cap and the shared account advertised once the cap is reached.
+
+    Read from ``auth.json`` on every call rather than cached at import, so an
+    operator can raise or lift the cap by editing the file — the same file the
+    enable switch lives in. ``max_users`` counts *every* account
+    :func:`list_users` can see, including the bootstrap administrator from
+    ``auth.json`` and the shared account itself, which is what "算上管理员和
+    公共账号" means.
+
+    ``limit_reached`` is only meaningful when a cap is set (``max_users > 0``);
+    a cap of 0 means unlimited and is the shipped default.
+    """
+    from deeptutor.services.config import load_auth_settings
+
+    try:
+        settings = load_auth_settings()
+    except Exception:  # pragma: no cover - settings unavailable during bootstrap
+        settings = _AUTH_SETTINGS
+    max_users = max(0, int(settings.get("max_users") or 0))
+    public_username = str(settings.get("public_username") or "").strip()
+    public_password = str(settings.get("public_password") or "")
+    try:
+        count = len(list_users())
+    except Exception:  # pragma: no cover - store unreadable
+        logger.warning("Could not count accounts while resolving the user cap")
+        count = 0
+    public_account: dict[str, str] | None = None
+    if public_username:
+        public_account = {"username": public_username, "password": public_password}
+    return {
+        "max_users": max_users,
+        "user_count": count,
+        "remaining": max(0, max_users - count) if max_users else None,
+        "limit_reached": bool(max_users) and count >= max_users,
+        "public_account": public_account,
+    }
+
+
+def user_limit_message(policy: dict[str, Any] | None = None) -> str:
+    """Operator-facing refusal text for a creation attempt over the cap."""
+    resolved = policy or user_limit_policy()
+    account = resolved.get("public_account") or {}
+    username = str(account.get("username") or "")
+    password = str(account.get("password") or "")
+    if username:
+        credentials = f"{username} / {password}" if password else username
+        return (
+            f"账号数量已达上限（{resolved['user_count']}/{resolved['max_users']}），"
+            f"请使用公共账号登录：{credentials}"
+        )
+    return (
+        f"账号数量已达上限（{resolved['user_count']}/{resolved['max_users']}），"
+        "请联系管理员。"
+    )
+
+
 def delete_user(username: str) -> bool:
     """
     Remove a user from the store. Returns True if the user existed.
