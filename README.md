@@ -76,7 +76,7 @@ deeptutor start    # 启动后端 + 前端
 
 ### 一键启动（含 MLflow 观测链路，可选）
 
-需要在「观测」页按账号查看 LLM 调用 trace 时，用运维脚本整组拉起 MLflow :5000 → 身份网关 :5001 → 后端 :8001 → 前端 :4001：
+需要在「观测」页按账号查看 LLM 调用 trace 时，用运维脚本整组拉起 MLflow :5000 → 身份网关 :5001 → 后端 :8001 → 前端 :4001。前端默认生产模式（首次自动构建，之后秒开）；开发改代码时用 `FRONTEND_MODE=dev` 切换热更新：
 
 ```powershell
 .\ops\mlflow\deeptutor-traced.ps1 start    # stop / restart / status 同理

@@ -4,6 +4,8 @@
 #   powershell -File ops\mlflow\deeptutor-traced.ps1 stop
 #   powershell -File ops\mlflow\deeptutor-traced.ps1 status
 #
+# The frontend runs in PRODUCTION mode by default (built once, then served
+# fast). Set FRONTEND_MODE=dev for the hot-reload dev server instead.
 # `start` launches every service in the background (idempotent), then streams
 # all four logs into this console with [service] prefixes until Ctrl+C.
 # Ctrl+C only detaches the log view; the services keep running.

@@ -1,10 +1,17 @@
 #!/usr/bin/env bash
 # One-command local stack for MLflow observability with Potens accounts.
 #
-#   bash ops/mlflow/deeptutor-traced.sh start     # start everything (idempotent)
-#   bash ops/mlflow/deeptutor-traced.sh stop      # stop everything
-#   bash ops/mlflow/deeptutor-traced.sh status    # show port health
-#   bash ops/mlflow/deeptutor-traced.sh restart   # stop + start
+#   bash ops/mlflow/deeptutor-traced.sh start          # prod frontend by default
+#   bash ops/mlflow/deeptutor-traced.sh stop           # stop everything
+#   bash ops/mlflow/deeptutor-traced.sh status         # show port health
+#   bash ops/mlflow/deeptutor-traced.sh restart        # stop + start
+#   FRONTEND_MODE=dev ./deeptutor-traced.sh start      # dev server (hot reload)
+#
+# Frontend runs in PRODUCTION mode by default: builds once if needed, then
+# serves the optimized bundle (fast, no on-demand compile hangs).
+# Set FRONTEND_MODE=dev to use the hot-reload dev server instead.
+#
+# Logs stream into the console after start; Ctrl+C detaches only.
 #
 # Chain: MLflow :5000 -> identity gateway :5001 -> backend :8001 -> frontend :4001
 # Config/credentials come from ops/mlflow/local.env (gitignored).
@@ -34,6 +41,7 @@ MLFLOW_PORT="${MLFLOW_PORT:-5000}"
 GW_PORT="${POTENS_MLFLOW_PORT:-5001}"
 BE_PORT="${DEEPTUTOR_PORT:-8001}"
 FE_PORT="${FRONTEND_PORT:-4001}"
+FE_MODE="${FRONTEND_MODE:-prod}"
 HOST="${POTENS_LOCAL_HOST:-127.0.0.1}"
 
 ALLOWED="${MLFLOW_ALLOWED_HOSTS:-$HOST,localhost,$HOST:$MLFLOW_PORT,$HOST:$GW_PORT}"
@@ -118,9 +126,23 @@ start_frontend() {
     echo "  frontend already running (skip)"
     return 0
   fi
-  nohup bash -c "cd '$REPO_ROOT/web' && '$NODE' node_modules/next/dist/bin/next dev -p '$FE_PORT' -H 0.0.0.0" \
-    >"$RUN_DIR/frontend.log" 2>&1 &
-  echo "  frontend launching (log: $RUN_DIR/frontend.log)"
+  if [[ "$FE_MODE" == "prod" && ! -f "$REPO_ROOT/web/.next/BUILD_ID" ]]; then
+    echo "  no production build found; building once (a few minutes, log: $RUN_DIR/frontend-build.log)..."
+    if (cd "$REPO_ROOT/web" && "$NODE" ./scripts/build.mjs) >"$RUN_DIR/frontend-build.log" 2>&1; then
+      echo "  build done"
+    else
+      echo "  build FAILED (see $RUN_DIR/frontend-build.log); falling back to dev server"
+      FE_MODE=dev
+    fi
+  fi
+  if [[ "$FE_MODE" == "prod" ]]; then
+    nohup bash -c "cd '$REPO_ROOT/web' && '$NODE' node_modules/next/dist/bin/next start -p '$FE_PORT' -H 0.0.0.0" \
+      >"$RUN_DIR/frontend.log" 2>&1 &
+  else
+    nohup bash -c "cd '$REPO_ROOT/web' && '$NODE' node_modules/next/dist/bin/next dev -p '$FE_PORT' -H 0.0.0.0" \
+      >"$RUN_DIR/frontend.log" 2>&1 &
+  fi
+  echo "  frontend launching (${FE_MODE} mode, log: $RUN_DIR/frontend.log)"
   wait_up frontend 90
 }
 
