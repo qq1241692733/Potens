@@ -4,6 +4,9 @@
 #   powershell -File ops\mlflow\deeptutor-traced.ps1 stop
 #   powershell -File ops\mlflow\deeptutor-traced.ps1 status
 #
+# `start` launches every service in the background (idempotent), then streams
+# all four logs into this console with [service] prefixes until Ctrl+C.
+# Ctrl+C only detaches the log view; the services keep running.
 # All logic lives in deeptutor-traced.sh so there is one source of truth.
 $ErrorActionPreference = 'Stop'
 $Here = Split-Path -Parent $MyInvocation.MyCommand.Path

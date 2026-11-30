@@ -169,10 +169,25 @@ status_all() {
   done
 }
 
+# Stream all four service logs into the console with per-service prefixes.
+# Services keep running in the background; Ctrl+C only detaches the log view.
+# (Logs are also always available in $RUN_DIR/<service>.log.)
+stream_logs() {
+  local pids=() name
+  echo
+  echo "正在跟踪日志（Ctrl+C 退出跟踪，服务继续在后台运行；全停请执行 stop）..."
+  for name in mlflow gateway backend frontend; do
+    tail -n 20 -F "$RUN_DIR/$name.log" 2>/dev/null | sed -u "s/^/[$name] /" &
+    pids+=("$!")
+  done
+  trap 'kill "${pids[@]}" 2>/dev/null; echo; echo "已退出日志跟踪，服务仍在运行。停止: bash ops/mlflow/deeptutor-traced.sh stop"; exit 0' INT TERM
+  wait
+}
+
 case "${1:-start}" in
-  start|up)     start_all ;;
+  start|up)     start_all; stream_logs ;;
   stop|down)    stop_all ;;
-  restart)      stop_all; sleep 2; start_all ;;
+  restart)      stop_all; sleep 2; start_all; stream_logs ;;
   status)       status_all ;;
   *)
     echo "Usage: bash ops/mlflow/deeptutor-traced.sh {start|stop|restart|status}" >&2
