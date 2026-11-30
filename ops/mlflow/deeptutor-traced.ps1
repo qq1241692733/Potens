@@ -10,19 +10,23 @@ $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Script = (Join-Path $Here 'deeptutor-traced.sh').Replace('\', '/')
 
 $bash = $null
-$cmd = Get-Command bash -ErrorAction SilentlyContinue
-if ($cmd) { $bash = $cmd.Source }
+
+# Prefer known Git Bash locations first: Get-Command bash may resolve to
+# C:\Windows\System32\bash.exe (the WSL stub), which fails hard when no WSL
+# distro is installed ("没有已安装的分发").
+$candidates = @(
+    'D:\Program Files\Git\bin\bash.exe',
+    "$env:ProgramFiles\Git\bin\bash.exe",
+    "${env:ProgramFiles(x86)}\Git\bin\bash.exe",
+    'C:\Program Files\Git\bin\bash.exe'
+)
+foreach ($candidate in $candidates) {
+    if ($candidate -and (Test-Path $candidate)) { $bash = $candidate; break }
+}
 
 if (-not $bash) {
-    $candidates = @(
-        "$env:ProgramFiles\Git\bin\bash.exe",
-        "${env:ProgramFiles(x86)}\Git\bin\bash.exe",
-        'D:\Program Files\Git\bin\bash.exe',
-        'C:\Program Files\Git\bin\bash.exe'
-    )
-    foreach ($candidate in $candidates) {
-        if ($candidate -and (Test-Path $candidate)) { $bash = $candidate; break }
-    }
+    $cmd = Get-Command bash -ErrorAction SilentlyContinue
+    if ($cmd -and $cmd.Source -notlike '*System32*') { $bash = $cmd.Source }
 }
 
 if (-not $bash) {
