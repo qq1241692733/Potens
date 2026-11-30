@@ -74,6 +74,16 @@ deeptutor start    # 启动后端 + 前端
 
 首次启动后按初始化向导创建账号，管理员可在 **管理** 后台分配账号与配额。
 
+### 一键启动（含 MLflow 观测链路，可选）
+
+需要在「观测」页按账号查看 LLM 调用 trace 时，用运维脚本整组拉起 MLflow :5000 → 身份网关 :5001 → 后端 :8001 → 前端 :4001：
+
+```powershell
+.\ops\mlflow\deeptutor-traced.ps1 start    # stop / restart / status 同理
+```
+
+详见 [ops/mlflow/README.md](ops/mlflow/README.md)。
+
 ## 🧪 测试流水线怎么跑
 
 1. **测试设计**：填写测试目标，粘贴需求文档，或挂载知识库 / Wiki；
@@ -105,7 +115,7 @@ deeptutor/          # Python 后端：API、agents、capabilities、services、k
 web/                # Next.js 16 前端：app/(workspace|admin|settings|auth) 各业务路由
 scripts/            # 启动脚本与工程化工具
 ops/                # 运维脚本（如本地 MLflow 多用户链路）
-evals/              # MLflow 测评
+evals/              # MLflow GenAI 评测（数据集 / scorer / 门禁）
 tests/              # 测试
 docs/ docs-for-user/ # 开发者与用户文档
 data/               # 运行时数据（settings、知识库、执行记录，不入库版本控制）
