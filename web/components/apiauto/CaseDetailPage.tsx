@@ -23,6 +23,8 @@ import {
   deleteDataset,
   getCase,
   getDef,
+  getEnvConfig,
+  listAuthProfiles,
   listCaseVersions,
   resolveUncertain,
   rollbackCase,
@@ -58,6 +60,7 @@ import {
   pretty,
   sourceLabel,
   StrengthChip,
+  useEnvs,
   WeakPublishList,
   weakPublishDetail,
 } from "./shared";
@@ -85,6 +88,46 @@ steps:
       - { jsonpath: "$.id", equals: "{{pet_id}}" }
       - schema: response
 `;
+
+/**
+ * Environment-aware starter template: use the services and auth profiles the
+ * selected environment actually defines, so a copy-paste of the template does
+ * not fail on an unconfigured `svc.*` / `auth:` reference.
+ */
+function dslTemplateForEnv(
+  services: Record<string, string>,
+  authNames: string[],
+): string {
+  const svcNames = Object.keys(services);
+  const svc = svcNames[0] ? svcNames[0].replace(/[^\w-]/g, "_") : null;
+  const auth = authNames[0]?.replace(/[^\w-]/g, "_") ?? null;
+  const examplePath = "/pet/{pet_id}";
+  const lines = [
+    "name: 新用例",
+    "tags: [smoke]",
+    "priority: P1",
+    auth
+      ? `auth: ${auth}                 # 引用环境下的鉴权配置`
+      : "# auth: <鉴权配置名称>      # 当前环境暂无鉴权配置；需要登录的接口请先到「环境与鉴权」页添加",
+    "variables:",
+    "  pet_id: 1",
+    "steps:",
+    "  - name: 查询",
+    `    api: GET ${examplePath}`,
+    "    request:",
+    "      method: GET",
+    svc
+      ? `      url: "{{svc.${svc}}}${examplePath}"`
+      : `      url: "{{svc.default}}${examplePath}"${svcNames.length === 0 ? " # 当前环境未定义服务（svc），请到「资产 → 服务」添加，或直接写完整地址" : ""}`,
+    "    extract:",
+    '      name: "$.name"',
+    "    assert:",
+    "      - status: 200",
+    '      - { jsonpath: "$.id", equals: "{{pet_id}}" }',
+    "      - schema: response",
+  ];
+  return lines.join("\n") + "\n";
+}
 
 const PY_TEMPLATE = `from apiauto import ctx
 
@@ -552,6 +595,7 @@ type SideTab = "info" | "basis" | "versions" | "datasets" | "history" | "ai";
 export default function CaseDetailPage({ caseId, defId }: { caseId: number | null; defId?: number | null }) {
   const { tt } = useWaT();
   const router = useRouter();
+  const { envs } = useEnvs();
   const isNew = caseId == null;
   const [c, setC] = useState<ApiCaseDetail | null>(null);
   const [weak, setWeak] = useState<WeakPublishDetail | null>(null);
@@ -593,8 +637,25 @@ export default function CaseDetailPage({ caseId, defId }: { caseId: number | nul
       getDef(defId)
         .then((d) => setDraft(templateForDef(d)))
         .catch(() => setDraft(DSL_TEMPLATE));
-    } else setDraft(DSL_TEMPLATE);
-  }, [isNew, load, defId]);
+      return;
+    }
+    // Start from the static template immediately, then refine it with the
+    // services / auth profiles the (default) environment actually defines so
+    // copying the example doesn't fail on unconfigured references.
+    setDraft(DSL_TEMPLATE);
+    const env = envs[0];
+    if (!env) return;
+    let cancelled = false;
+    Promise.allSettled([getEnvConfig(env.id), listAuthProfiles(env.id)]).then(([cfg, auths]) => {
+      if (cancelled) return;
+      const services = cfg.status === "fulfilled" ? cfg.value.services ?? {} : {};
+      const authNames = auths.status === "fulfilled" ? auths.value.map((p) => p.name) : [];
+      setDraft(dslTemplateForEnv(services, authNames));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isNew, load, defId, envs]);
 
   const dirty = isNew ? true : !!c && (draft !== c.content || kind !== (c.kind === "python" ? "python" : "dsl"));
 

@@ -6583,7 +6583,7 @@
   "aa.ov.coverageHint": "{{a}}/{{b}} interfaces · {{c}} with any case",
   "aa.ov.cases": "Cases",
   "aa.ov.health": "Flaky / defects",
-  "aa.ov.aiUsage": "AI: {{j}} jobs · {{t}} tokens (14d)",
+  "aa.ov.aiUsage": "AI: {{j}} jobs · {{t}} tokens (14d, generation + repair + validation)",
   "aa.ov.trend": "Pass trend (14 days)",
   "aa.viewAll": "View all",
   "aa.ov.noJobs": "No generation yet",

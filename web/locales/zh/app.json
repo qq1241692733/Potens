@@ -6583,7 +6583,7 @@
   "aa.ov.coverageHint": "{{a}}/{{b}} 个接口 · {{c}} 个有用例",
   "aa.ov.cases": "用例数",
   "aa.ov.health": "不稳定 / 缺陷草稿",
-  "aa.ov.aiUsage": "AI：{{j}} 次生成 · {{t}} token（14 天）",
+  "aa.ov.aiUsage": "AI：{{j}} 次生成 · {{t}} token（14 天，含生成 + 修复 + 验证）",
   "aa.ov.trend": "通过趋势（14 天）",
   "aa.viewAll": "查看全部",
   "aa.ov.noJobs": "还没有生成任务",

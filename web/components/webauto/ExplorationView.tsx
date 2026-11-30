@@ -24,6 +24,10 @@ export function ExplorationView({
 }) {
   const { t } = useTranslation();
   const [openPages, setOpenPages] = useState<Set<number>>(new Set([0]));
+  // Failed / partial runs persist an empty record ({}) — degrade gracefully
+  // instead of crashing the whole page.
+  const pages = record.pages ?? [];
+  const flows = record.flows ?? [];
 
   const togglePage = (index: number) =>
     setOpenPages((prev) => {
@@ -32,6 +36,17 @@ export function ExplorationView({
       else next.add(index);
       return next;
     });
+
+  if (pages.length === 0 && flows.length === 0) {
+    return (
+      <div className="rounded-md border border-dashed border-border p-4 text-sm text-muted-foreground">
+        {t("webauto.explore.emptyRecord", {
+          defaultValue:
+            "This exploration has no browsed pages recorded (the run likely failed before reaching the app).",
+        })}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">
@@ -45,10 +60,10 @@ export function ExplorationView({
       <section>
         <h3 className="mb-2 text-sm font-medium">
           {t("webauto.explore.pages", { defaultValue: "Pages" })}{" "}
-          <span className="text-muted-foreground">({record.pages.length})</span>
+          <span className="text-muted-foreground">({pages.length})</span>
         </h3>
         <div className="space-y-2">
-          {record.pages.map((page, index) => {
+          {pages.map((page, index) => {
             const open = openPages.has(index);
             return (
               <div key={`${page.url}-${index}`} className="rounded-md border border-border">
@@ -113,14 +128,14 @@ export function ExplorationView({
       </section>
 
       {/* Flows */}
-      {record.flows.length > 0 && (
+      {flows.length > 0 && (
         <section>
           <h3 className="mb-2 text-sm font-medium">
             {t("webauto.explore.flows", { defaultValue: "Flows" })}{" "}
-            <span className="text-muted-foreground">({record.flows.length})</span>
+            <span className="text-muted-foreground">({flows.length})</span>
           </h3>
           <div className="space-y-2">
-            {record.flows.map((flow, index) => (
+            {flows.map((flow, index) => (
               <div key={index} className="rounded-md border border-border px-3 py-2">
                 <p className="flex items-center gap-1.5 text-sm font-medium">
                   <MousePointerClick className="h-4 w-4 text-muted-foreground" />
@@ -188,6 +203,11 @@ export function ExplorationRunList({
                 >
                   {run.status}
                 </span>
+                {run.status === "failed" && run.error && (
+                  <span className="ml-1 text-destructive/80" title={run.error}>
+                    · {run.error.length > 80 ? `${run.error.slice(0, 80)}…` : run.error}
+                  </span>
+                )}
               </span>
             </button>
             {run.status !== "failed" && run.status !== "running" && (

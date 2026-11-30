@@ -381,8 +381,13 @@ export default function AutomationPage() {
 
   const selectRun = (run: ExplorationRun) => {
     setActiveRunId(run.id);
-    setRecord(run.exploration);
-    setRecordSummary(run.summary_text);
+    setRecord(run.exploration && (run.exploration.pages?.length || run.exploration.flows?.length) ? run.exploration : null);
+    setRecordSummary(run.summary_text || "");
+    // Surface why a failed exploration failed instead of silently showing "failed".
+    setRunState(run.status === "failed" ? "error" : "idle");
+    setError(run.status === "failed" ? run.error || t("webauto.runFailed", { defaultValue: "Task failed." }) : "");
+    setSteps([]);
+    setStreamedScripts([]);
     setTab("run");
   };
 

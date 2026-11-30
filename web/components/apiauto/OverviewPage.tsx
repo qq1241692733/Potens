@@ -169,10 +169,15 @@ export default function OverviewPage() {
             <StatCard
               label={tt("aa.ov.health", "Flaky / defects", "不稳定 / 缺陷草稿")}
               value={`${data.flaky} / ${data.defects}`}
-              hint={tt("aa.ov.aiUsage", "AI: {{j}} jobs · {{t}} tokens (14d)", "AI：{{j}} 次生成 · {{t}} token（14 天）", {
-                j: data.ai.jobs,
-                t: data.ai.tokens.toLocaleString(),
-              })}
+              hint={tt(
+                "aa.ov.aiUsage",
+                "AI: {{j}} jobs · {{t}} tokens (14d, generation + repair + validation)",
+                "AI：{{j}} 次生成 · {{t}} token（14 天，含生成 + 修复 + 验证）",
+                {
+                  j: data.ai.jobs,
+                  t: data.ai.tokens.toLocaleString(),
+                },
+              )}
               tone={data.flaky || data.defects ? "warning" : undefined}
               href="/api-automation/governance"
             />

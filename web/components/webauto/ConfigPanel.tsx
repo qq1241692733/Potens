@@ -87,6 +87,7 @@ export function WebautoConfigPanel({
   const env = envs.find((e) => e.id === form.envId);
   const urlValid =
     form.targetMode === "env" ? Boolean(env) : URL_PATTERN.test(form.targetUrl.trim());
+  const objectiveValid = sourceConfig.objective.trim().length > 0;
 
   return (
     <div className="space-y-5">
@@ -304,7 +305,10 @@ export function WebautoConfigPanel({
       {/* Objective — natural-language source */}
       <section>
         <label className="mb-1 block text-sm font-medium text-foreground">
-          {t("webauto.objective", { defaultValue: "Automation objective" })}
+          {t("webauto.objective", { defaultValue: "Automation objective" })}{" "}
+          <span className="text-destructive" aria-hidden="true">
+            *
+          </span>
         </label>
         <textarea
           className={cn(FORM_INPUT_CLASS, "min-h-16 resize-y")}
@@ -314,8 +318,17 @@ export function WebautoConfigPanel({
           })}
           value={sourceConfig.objective}
           disabled={running}
+          required
+          aria-required="true"
           onChange={(e) => patchSources({ objective: e.target.value })}
         />
+        {!sourceConfig.objective.trim() && (
+          <p className="mt-1 text-xs text-muted-foreground">
+            {t("webauto.objectiveRequired", {
+              defaultValue: "Required — describe what to explore before starting.",
+            })}
+          </p>
+        )}
       </section>
 
       {/* Sources — same pickers as test design */}
@@ -351,7 +364,14 @@ export function WebautoConfigPanel({
       <section className="flex flex-col gap-2 pt-1">
         <Button
           className="w-full"
-          disabled={!urlValid || running}
+          disabled={!urlValid || !objectiveValid || running}
+          title={
+            !objectiveValid
+              ? t("webauto.objectiveRequired", {
+                  defaultValue: "Required — describe what to explore before starting.",
+                })
+              : undefined
+          }
           icon={
             running ? (
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -366,7 +386,14 @@ export function WebautoConfigPanel({
         <Button
           className="w-full"
           variant="secondary"
-          disabled={!urlValid || running}
+          disabled={!urlValid || !objectiveValid || running}
+          title={
+            !objectiveValid
+              ? t("webauto.objectiveRequired", {
+                  defaultValue: "Required — describe what to explore before starting.",
+                })
+              : undefined
+          }
           icon={
             running ? (
               <Loader2 className="h-4 w-4 animate-spin" />

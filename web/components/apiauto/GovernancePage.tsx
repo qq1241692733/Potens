@@ -7,10 +7,11 @@
  *   audit log and module settings (budgets, repair rounds, parallelism, …).
  */
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { Sparkles } from "lucide-react";
 
 import { Button, EmptyState, Field, InlineAlert, Select, Skeleton, StatusChip, FILTER_INPUT_CLASS, FORM_INPUT_CLASS, cn } from "@/shared/ui";
+import RichMarkdownRenderer from "@/components/common/RichMarkdownRenderer";
 import {
   bulkCaseStatus,
   decideApproval,
@@ -21,6 +22,7 @@ import {
   listAudit,
   listDefects,
   putApiSettings,
+  updateDefect,
   type ApiSettings,
   type Approval,
   type AuditEntry,
@@ -194,30 +196,87 @@ function DefectsTab() {
   const { tt, lang } = useWaT();
   const [defects, setDefects] = useState<Defect[] | null>(null);
   const [error, setError] = useState("");
-  useEffect(() => {
+  const [busyId, setBusyId] = useState<number | null>(null);
+  const [expanded, setExpanded] = useState<Set<number>>(new Set());
+  const load = useCallback(() => {
     listDefects()
       .then(setDefects)
       .catch((err) => setError(errMsg(err)));
   }, []);
+  useEffect(load, [load]);
+  const decide = async (id: number, status: Defect["status"]) => {
+    setBusyId(id);
+    setError("");
+    try {
+      await updateDefect(id, { status });
+      load();
+    } catch (err) {
+      setError(errMsg(err));
+    } finally {
+      setBusyId(null);
+    }
+  };
+  const toggle = (id: number) =>
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const pending = (defects ?? []).filter((d) => d.status === "draft").length;
   if (error) return <InlineAlert tone="danger">{error}</InlineAlert>;
   if (!defects) return <Skeleton className="h-48" />;
   if (!defects.length) return <EmptyState compact title={tt("aa.gov.noDefects", "No defect drafts", "暂无缺陷草稿")} description={tt("aa.gov.noDefectsDesc", "Create them from failed cases on an execution page.", "可在执行详情页从失败用例生成。")} />;
   return (
-    <ul className="divide-y divide-border rounded-xl border border-border">
-      {defects.map((d) => (
-        <li key={d.id} className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm">
-          <StatusChip tone={d.status === "confirmed" ? "danger" : d.status === "rejected" ? "neutral" : "warning"}>{d.status}</StatusChip>
-          <Link href={`/api-automation/runs/${encodeURIComponent(d.run_id)}${d.item_id ? `?item=${d.item_id}` : ""}`} className="min-w-0 flex-1 truncate hover:underline">
-            {d.title}
-          </Link>
-          <span className="text-xs text-muted-foreground">{d.severity}</span>
-          {d.push_result && <span className="text-xs text-muted-foreground">{d.push_result}</span>}
-          <span className="text-xs text-muted-foreground">
-            {d.created_by} · {fmtTime(d.created_at, lang)}
-          </span>
-        </li>
-      ))}
-    </ul>
+    <div className="space-y-3">
+      {pending > 0 && (
+        <p className="text-sm text-muted-foreground">
+          {tt("aa.gov.defectPending", "{{n}} drafts awaiting triage — confirm a real defect or reject a wrong expectation.", "{{n}} 条草稿待处置：确认为真实缺陷，或驳回错误的期望。", { n: pending })}
+        </p>
+      )}
+      <ul className="divide-y divide-border rounded-xl border border-border">
+        {defects.map((d) => (
+          <li key={d.id} className="px-3 py-2 text-sm">
+            <div className="flex flex-wrap items-center gap-2">
+              <StatusChip tone={d.status === "confirmed" ? "danger" : d.status === "rejected" ? "neutral" : "warning"}>{d.status}</StatusChip>
+              <Link href={`/api-automation/runs/${encodeURIComponent(d.run_id)}${d.item_id ? `?item=${d.item_id}` : ""}`} className="min-w-0 flex-1 truncate hover:underline">
+                {d.title}
+              </Link>
+              <span className="text-xs text-muted-foreground">{d.severity}</span>
+              {d.push_result && <span className="text-xs text-muted-foreground">{d.push_result}</span>}
+              <span className="text-xs text-muted-foreground">
+                {d.created_by} · {fmtTime(d.created_at, lang)}
+              </span>
+              <span className="flex gap-1">
+                <Button size="sm" variant="ghost" onClick={() => toggle(d.id)}>
+                  {expanded.has(d.id) ? tt("aa.gov.defectCollapse", "Hide detail", "收起详情") : tt("aa.gov.defectExpand", "Detail", "详情")}
+                </Button>
+                {d.status !== "confirmed" && (
+                  <Button size="sm" variant="secondary" disabled={busyId === d.id} onClick={() => decide(d.id, "confirmed")}>
+                    {tt("aa.gov.defectConfirm", "Confirm defect", "确认缺陷")}
+                  </Button>
+                )}
+                {d.status !== "rejected" && (
+                  <Button size="sm" variant="ghost" disabled={busyId === d.id} onClick={() => decide(d.id, "rejected")}>
+                    {tt("aa.gov.defectReject", "Reject", "驳回")}
+                  </Button>
+                )}
+                {d.status !== "draft" && (
+                  <Button size="sm" variant="ghost" disabled={busyId === d.id} onClick={() => decide(d.id, "draft")}>
+                    {tt("aa.gov.defectReopen", "Reopen", "重新打开")}
+                  </Button>
+                )}
+              </span>
+            </div>
+            {expanded.has(d.id) && (
+              <div className="mt-2 whitespace-pre-wrap rounded-lg border border-border bg-muted/20 p-3 text-xs">
+                <RichMarkdownRenderer content={d.body_md} variant="compact" />
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -291,11 +350,47 @@ function ApprovalsTab() {
   );
 }
 
+/** Audit actions → readable verbs (both locales fall back to the raw action). */
+const AUDIT_ACTION_LABELS: Record<string, { en: string; zh: string }> = {
+  "env.config": { en: "Updated environment config", zh: "更新环境配置" },
+  "auth.profile": { en: "Updated auth profile", zh: "更新鉴权配置" },
+  "case.create": { en: "Created case", zh: "新建用例" },
+  "case.update": { en: "Updated case", zh: "修改用例" },
+  "case.delete": { en: "Deleted cases", zh: "删除用例" },
+  "case.status": { en: "Changed case status", zh: "变更用例状态" },
+  "case.publish": { en: "Published case", zh: "发布用例" },
+  "expectation.change": { en: "Changed assertion expectations", zh: "修改断言期望" },
+  "run.ai_repair": { en: "AI auto-repair", zh: "AI 自动修复" },
+  "assets.import": { en: "Imported API assets", zh: "导入接口资产" },
+  "defect.create": { en: "Created defect draft", zh: "生成缺陷草稿" },
+  "defect.update": { en: "Updated defect", zh: "处置缺陷" },
+  "approval.request": { en: "Requested write approval", zh: "申请写操作审批" },
+  "approval.decide": { en: "Approved / rejected a write", zh: "审批写操作" },
+};
+
+/** Flatten the detail JSON into short "key: value" pairs for the summary cell. */
+function auditSummary(detail: Record<string, unknown>): string {
+  const parts: string[] = [];
+  for (const [k, v] of Object.entries(detail)) {
+    if (v == null) continue;
+    let text: string;
+    if (Array.isArray(v)) text = `${v.length} 项`;
+    else if (typeof v === "object") {
+      const keys = Object.keys(v as object);
+      text = keys.length ? `${keys.slice(0, 3).join(" / ")}${keys.length > 3 ? "…" : ""}` : "{}";
+    } else text = String(v);
+    if (text.length > 60) text = `${text.slice(0, 60)}…`;
+    parts.push(`${k}: ${text}`);
+  }
+  return parts.join(" · ");
+}
+
 function AuditTab() {
   const { tt, lang } = useWaT();
   const [entries, setEntries] = useState<AuditEntry[] | null>(null);
   const [q, setQ] = useState("");
   const [error, setError] = useState("");
+  const [expanded, setExpanded] = useState<Set<number>>(new Set());
   useEffect(() => {
     listAudit(500)
       .then(setEntries)
@@ -307,6 +402,19 @@ function AuditTab() {
   }, [entries, q]);
   if (error) return <InlineAlert tone="danger">{error}</InlineAlert>;
   if (!entries) return <Skeleton className="h-48" />;
+  const zh = lang === "zh";
+  const actionLabel = (action: string) => {
+    const label = AUDIT_ACTION_LABELS[action];
+    return label ? (zh ? label.zh : label.en) : action;
+  };
+  const toggle = (id: number) =>
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const hasDetail = (e: AuditEntry) => Object.keys(e.detail).length > 0;
   return (
     <div className="space-y-3">
       <input className={cn(FILTER_INPUT_CLASS, "w-full")} value={q} onChange={(e) => setQ(e.target.value)} placeholder={tt("aa.gov.auditSearch", "Filter by user, action or target…", "按用户、操作或对象筛选…")} />
@@ -321,20 +429,42 @@ function AuditTab() {
                 <th className="px-3 py-2 font-normal">{tt("aa.gov.colActor", "User", "用户")}</th>
                 <th className="px-3 py-2 font-normal">{tt("aa.gov.colAction", "Action", "操作")}</th>
                 <th className="px-3 py-2 font-normal">{tt("aa.gov.colTarget", "Target", "对象")}</th>
-                <th className="px-3 py-2 font-normal">{tt("aa.gov.colDetail", "Detail", "详情")}</th>
+                <th className="px-3 py-2 font-normal">{tt("aa.gov.colDetail", "Detail", "变更摘要")}</th>
               </tr>
             </thead>
             <tbody>
               {shown.map((e) => (
-                <tr key={e.id} className="border-t border-border align-top">
-                  <td className="whitespace-nowrap px-3 py-1.5 text-muted-foreground">{fmtTime(e.at, lang)}</td>
-                  <td className="px-3 py-1.5">{e.actor}</td>
-                  <td className={cn("px-3 py-1.5 font-mono", e.action.includes("expectation") && "text-amber-600")}>{e.action}</td>
-                  <td className="px-3 py-1.5 font-mono">{e.target}</td>
-                  <td className="max-w-[420px] truncate px-3 py-1.5 font-mono text-muted-foreground" title={JSON.stringify(e.detail)}>
-                    {Object.keys(e.detail).length ? JSON.stringify(e.detail) : ""}
-                  </td>
-                </tr>
+                <Fragment key={e.id}>
+                  <tr className="border-t border-border align-top">
+                    <td className="whitespace-nowrap px-3 py-1.5 text-muted-foreground">{fmtTime(e.at, lang)}</td>
+                    <td className="px-3 py-1.5">{e.actor}</td>
+                    <td className={cn("px-3 py-1.5", e.action.includes("expectation") && "text-amber-600")}>{actionLabel(e.action)}</td>
+                    <td className="px-3 py-1.5">
+                      <span className="block max-w-[220px] truncate font-mono" title={e.target}>
+                        {e.target}
+                      </span>
+                    </td>
+                    <td className="max-w-[420px] px-3 py-1.5">
+                      {hasDetail(e) ? (
+                        <button type="button" className="text-left text-muted-foreground hover:text-foreground hover:underline" onClick={() => toggle(e.id)}>
+                          {expanded.has(e.id) ? "▾ " : "▸ "}
+                          {auditSummary(e.detail) || "{}"}
+                        </button>
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      )}
+                    </td>
+                  </tr>
+                  {expanded.has(e.id) && (
+                    <tr className="border-t border-border bg-muted/20">
+                      <td colSpan={5} className="px-3 py-2">
+                        <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all font-mono text-[11px] text-muted-foreground">
+                          {JSON.stringify(e.detail, null, 2)}
+                        </pre>
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
               ))}
             </tbody>
           </table>

@@ -494,7 +494,12 @@ async def list_exec_runs(
 ):
     store = get_webauto_store()
     runs, total = store.list_exec_runs(
-        status=status, suite_id=suite_id, script_id=script_id, limit=limit, offset=offset
+        status=status,
+        suite_id=suite_id,
+        script_id=script_id,
+        exclude_kind="api",
+        limit=limit,
+        offset=offset,
     )
     if script_id is not None:
         # Per-script history: surface this script's own verdict inside batch runs.
@@ -536,10 +541,18 @@ async def rerun_exec_run(run_id: str, payload: RerunRequest | None = None):
     if not run:
         raise HTTPException(status_code=404, detail="run not found")
     items = run.get("items") or []
+    total = len(items)
     if payload and payload.failed_only:
         items = [i for i in items if i["status"] in ("failed", "error", "cancelled")]
     if not items:
         raise HTTPException(status_code=409, detail="nothing to re-run")
+    # Reruns only execute a subset — say so in the title so the run list
+    # doesn't read like the full batch (e.g. "7 个接口用例" but 2 items inside).
+    suffix = (
+        f" · 重跑失败 {len(items)}/{total} 条"
+        if payload and payload.failed_only
+        else f" · 重跑 {len(items)} 条"
+    )
     new_id = _engine().submit(
         store,
         _root(),
@@ -547,7 +560,7 @@ async def rerun_exec_run(run_id: str, payload: RerunRequest | None = None):
         env_id=run.get("env_id"),
         credential_id=run.get("credential_id"),
         kind=run.get("kind") or "batch",
-        title=(run.get("title") or "") + (" · 重跑失败" if payload and payload.failed_only else " · 重跑"),
+        title=(run.get("title") or "") + suffix,
         suite_id=run.get("suite_id"),
         trigger="manual",
         triggered_by=_user().username,
