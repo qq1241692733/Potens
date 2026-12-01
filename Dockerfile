@@ -50,6 +50,12 @@ RUN printf 'NEXT_PUBLIC_APP_VERSION=\n' > .env.local
 # This allows runtime environment variable injection
 RUN npm run build
 
+# Webpack's on-disk cache is build scaffolding, not runtime data, but it lands
+# inside ``.next`` and therefore rode along into the standalone copy — around a
+# gigabyte of dead weight in the final image, and enough to make the export
+# step run out of disk on a small host. Drop it before the copy below.
+RUN rm -rf /app/web/.next/cache
+
 # ============================================
 # Stage 1b: Node Runtime for Target Platform
 # ============================================
