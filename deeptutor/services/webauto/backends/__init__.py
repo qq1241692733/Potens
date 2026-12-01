@@ -61,9 +61,18 @@ class BackendUnavailableError(RuntimeError):
     """The requested (or auto-resolved) backend cannot run on this host."""
 
 
-def bsk_available(bsk_path: str = "bsk") -> bool:
-    """True when the BrowserSkill CLI is on PATH (or at the given path)."""
-    return shutil.which(bsk_path) is not None
+def bsk_available(bsk_path: str | None = None) -> bool:
+    """True when the BrowserSkill CLI can be located.
+
+    Goes through the same resolver the daemon lifecycle uses, so backend
+    selection and the connection panel never disagree about whether the CLI
+    exists (PATH, ``BSK_BIN``, or one of the known install locations).
+    """
+    from deeptutor.services.webauto.browser_connection import _bsk_path
+
+    if bsk_path:
+        return shutil.which(bsk_path) is not None
+    return _bsk_path() is not None
 
 
 def playwright_available() -> bool:
@@ -85,8 +94,9 @@ async def resolve_backend(preference: str = "auto") -> BrowserBackend:
     if pref in ("auto", "bsk"):
         if bsk_available():
             from deeptutor.services.webauto.backends.bsk import BskBackend
+            from deeptutor.services.webauto.browser_connection import _bsk_path
 
-            return BskBackend()
+            return BskBackend(_bsk_path() or "bsk")
         if pref == "bsk":
             raise BackendUnavailableError(
                 "BrowserSkill CLI (bsk) not found on PATH. Install it and the "

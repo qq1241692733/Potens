@@ -132,7 +132,8 @@ async def browser_connection_restart_daemon():
     try:
         daemon = await browser_connection.restart_daemon()
     except browser_connection.BrowserConnectionError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
+        detail = str(exc) + (f"\nHint: {exc.hint}" if exc.hint else "")
+        raise HTTPException(status_code=502, detail=detail) from exc
     return {"daemon": daemon, "settings": browser_connection.get_browser_settings()}
 
 

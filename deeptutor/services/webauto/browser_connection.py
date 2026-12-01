@@ -57,6 +57,31 @@ _SPAWN_GRACE_S = 1.5  # how long a fresh server-mode daemon must survive
 _PROBE_TIMEOUT_S = 8.0
 _ACTION_TIMEOUT_S = 20.0
 
+# Windows: the host process very often runs inside a Job Object that is not
+# breakaway-enabled (desktop app sandboxes, service wrappers, our own
+# wrappers). bsk's detached auto-start then fails with
+#   "cannot start an independent Windows daemon; the Job Object of this
+#    process does not allow breakaway ... (os error 5): 拒绝访问"
+# A detached child cannot leave the job either, but a *foreground* child can
+# simply live inside it — so we run the daemon ourselves in that case.
+_BREAKAWAY_MARKERS = (
+    "does not allow breakaway",
+    "cannot start an independent windows daemon",
+    "job object",
+    "os error 5",
+    "拒绝访问",
+)
+_MANAGED_DAEMON: subprocess.Popen | None = None
+
+
+def _is_breakaway_error(text: str) -> bool:
+    low = (text or "").lower()
+    return any(marker in low for marker in _BREAKAWAY_MARKERS)
+
+
+def _managed_daemon_running() -> bool:
+    return _MANAGED_DAEMON is not None and _MANAGED_DAEMON.poll() is None
+
 
 class BrowserConnectionError(RuntimeError):
     """A daemon action failed; ``hint`` carries bsk's own guidance."""
@@ -67,8 +92,40 @@ class BrowserConnectionError(RuntimeError):
         self.code = code
 
 
+# Where the CLI usually lands when it was not put on PATH by hand: our own
+# images install it to /usr/local/bin, the official installer drops it in
+# ~/.local/bin. Checked only as a fallback — PATH still wins.
+_BSK_FALLBACK_PATHS = (
+    "/usr/local/bin/bsk",
+    "/usr/bin/bsk",
+    "~/.local/bin/bsk",
+    "~/.local/bin/bsk.exe",
+)
+
+
 def _bsk_path() -> str | None:
-    return shutil.which("bsk")
+    """Locate the BrowserSkill CLI.
+
+    ``BSK_BIN`` overrides everything (useful for tests and for hosts that keep
+    the binary outside PATH). Otherwise PATH is authoritative, with the two
+    well-known install locations as a fallback — supervisord children inherit
+    the daemon's environment, which is not always the PATH a shell would use.
+    """
+    import os
+
+    override = (os.environ.get("BSK_BIN") or "").strip()
+    if override:
+        return override
+    found = shutil.which("bsk")
+    if found:
+        return found
+    for candidate in _BSK_FALLBACK_PATHS:
+        path = Path(candidate).expanduser()
+        if path.is_file() and os.access(path, os.X_OK):
+            return str(path)
+    if sys.platform == "win32":
+        return shutil.which("bsk.exe")
+    return None
 
 
 def _settings_file() -> Path:
@@ -114,6 +171,23 @@ def update_browser_settings(patch: dict[str, Any]) -> dict[str, Any]:
     return get_browser_settings() if isinstance(saved, dict) else dict(_DEFAULT_SETTINGS)
 
 
+def _bsk_env() -> dict[str, str]:
+    """Environment for bsk invocations.
+
+    Once we own the daemon (foreground child, see ``_start_managed_daemon``)
+    client commands must not try their own auto-start: every attempt would
+    hit the same Windows Job Object breakaway failure and bury the real
+    result under that error.
+    """
+    import os
+
+    env = dict(os.environ)
+    if _managed_daemon_running():
+        env["BSK_AUTO_START"] = "0"
+    env.setdefault("NO_COLOR", "1")
+    return env
+
+
 async def _run_bsk(
     argv: list[str],
     *,
@@ -137,6 +211,7 @@ async def _run_bsk(
                 stdin=asyncio.subprocess.DEVNULL,
                 stdout=out_f,
                 stderr=err_f,
+                env=_bsk_env(),
             )
         except FileNotFoundError as exc:
             raise BrowserConnectionError(f"bsk not executable: {exc}", code="bsk_missing") from exc
@@ -286,17 +361,45 @@ async def revoke_devices(device_id: str = "", *, revoke_all: bool = False) -> di
 async def restart_daemon() -> dict[str, Any]:
     """Apply the stored settings: restart the daemon in the configured mode.
 
-    Local mode → plain restart (bsk's default managed daemon). Remote mode →
-    stop, then spawn a detached ``--mode server`` process with the configured
-    listen/TLS/public-url flags. Returns the post-restart probe.
+    Local mode → plain restart (bsk's default managed daemon), with a
+    foreground-child fallback on Windows when the host forbids breakaway.
+    Remote mode → stop, then spawn a detached ``--mode server`` process with
+    the configured listen/TLS/public-url flags. Returns the post-restart probe.
     """
     settings = get_browser_settings()
     # Stop is idempotent; bsk no-ops when nothing is running.
     await _run_bsk(["daemon", "stop"], timeout=_ACTION_TIMEOUT_S)
     if settings["mode"] == MODE_LOCAL:
         code, out, err = await _run_bsk(["daemon", "start"], timeout=_ACTION_TIMEOUT_S)
-        if code != 0 and "already" not in (out + err).lower():
-            raise BrowserConnectionError(out or err or f"daemon start exited {code}")
+        detail = " ".join((out or err or "").split())
+        if code != 0:
+            if "already" in detail.lower():
+                pass
+            elif sys.platform == "win32" and _is_breakaway_error(detail):
+                # The Job Object blocks bsk's detached spawn; keep the daemon
+                # as our own foreground child instead (it stays inside the
+                # job, which is exactly what makes it start).
+                logger.warning(
+                    "bsk daemon auto-start blocked by Windows job object; "
+                    "falling back to a managed foreground daemon"
+                )
+                code, out, err = await _start_managed_daemon()
+                if code != 0:
+                    raise BrowserConnectionError(
+                        "bsk daemon 无法启动(Windows 前台托管模式)",
+                        hint=(
+                            "本进程运行在禁止 breakaway 的 Windows Job Object 中,bsk 无法"
+                            "自行拉起后台 daemon;已尝试以 `bsk daemon start --foreground` "
+                            f"托管启动但仍失败: {_daemon_log_tail(400)}"
+                        ),
+                        code="daemon_start_failed",
+                    )
+            else:
+                raise BrowserConnectionError(
+                    "bsk daemon 启动失败",
+                    hint=detail or f"daemon start exited {code}",
+                    code="daemon_start_failed",
+                )
     else:
         if not settings.get("public_url"):
             raise BrowserConnectionError(
@@ -324,15 +427,79 @@ def _daemon_log_file() -> Path:
     return _settings_file().with_name("bsk-server-daemon.log")
 
 
-def _daemon_log_tail(limit: int = 600) -> str:
+def _managed_daemon_log_file() -> Path:
+    return _settings_file().with_name("bsk-managed-daemon.log")
+
+
+async def _start_managed_daemon() -> tuple[int, str, str]:
+    """Start ``bsk daemon start --foreground`` as a child of this process.
+
+    Returns ``(exit_code, stdout, stderr)`` mirroring :func:`_run_bsk`: 0 when
+    the daemon answered ``bsk status`` after the grace period, non-zero (with
+    the log tail as stderr) when it died or never came up.
+    """
+    global _MANAGED_DAEMON
+
+    bsk = _bsk_path()
+    if bsk is None:
+        return 1, "", "BrowserSkill CLI (bsk) not found on PATH"
+
+    # A previous managed child may still be alive; don't stack daemons.
+    if _managed_daemon_running():
+        return 0, "", ""
+
+    log_path = _managed_daemon_log_file()
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    kwargs: dict[str, Any] = {
+        "stdin": subprocess.DEVNULL,
+        "stdout": open(log_path, "wb"),  # noqa: SIM115 - handed to the child
+        "stderr": subprocess.STDOUT,
+        "env": {**_bsk_env(), "BSK_AUTO_START": "0"},
+    }
+    if sys.platform == "win32":
+        # No DETACHED_PROCESS: the daemon must stay inside our job on purpose.
+        kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW  # type: ignore[attr-defined]
+    else:
+        kwargs["start_new_session"] = True
+    log_handle = kwargs["stdout"]
     try:
-        text = _daemon_log_file().read_text(encoding="utf-8", errors="replace")
+        proc = subprocess.Popen([bsk, "daemon", "start", "--foreground"], **kwargs)
+    except OSError as exc:
+        return 1, "", f"failed to launch daemon: {exc}"
+    finally:
+        log_handle.close()  # type: ignore[union-attr]
+    _MANAGED_DAEMON = proc
+
+    await asyncio.sleep(_SPAWN_GRACE_S)
+    if proc.poll() is not None:
+        _MANAGED_DAEMON = None
+        return (
+            int(proc.returncode or 1),
+            "",
+            _daemon_log_tail_for(log_path, 600) or "daemon exited immediately",
+        )
+    # Give the daemon a moment to bind and answer status.
+    for _ in range(10):
+        probe = await probe_daemon()
+        if probe.get("running"):
+            return 0, "", ""
+        await asyncio.sleep(0.5)
+    return 1, "", _daemon_log_tail_for(log_path, 600) or "daemon did not answer bsk status"
+
+
+def _daemon_log_tail_for(path: Path, limit: int = 600) -> str:
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
-        return "(no output)"
+        return ""
     import re
 
     text = re.sub(r"\x1b\[[0-9;]*m", "", text).strip()
-    return text[-limit:] or "(no output)"
+    return text[-limit:]
+
+
+def _daemon_log_tail(limit: int = 600) -> str:
+    return _daemon_log_tail_for(_daemon_log_file(), limit) or "(no output)"
 
 
 def _spawn_detached_daemon(argv: list[str]) -> subprocess.Popen | None:

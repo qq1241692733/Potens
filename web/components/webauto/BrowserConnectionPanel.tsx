@@ -244,7 +244,7 @@ export function BrowserConnectionPanel() {
         </div>
 
         {(loadError || actionError) && (
-          <InlineAlert tone="danger">{actionError || loadError}</InlineAlert>
+          <ConnectionErrorAlert message={actionError || loadError || ""} />
         )}
 
         {!status?.enabled && (
@@ -630,5 +630,40 @@ export function BrowserConnectionPanel() {
         })}
       </ConfirmDialog>
     </div>
+  );
+}
+
+/**
+ * Daemon/bridge errors can be long, multi-line and jargon-heavy (bsk's own
+ * guidance is several sentences). Show the headline in place and keep the
+ * full text one click away instead of dumping it into the card.
+ */
+function ConnectionErrorAlert({ message }: { message: string }) {
+  const { t } = useTranslation();
+  const hintIndex = message.search(/hint:/i);
+  let headline = hintIndex >= 0 ? message.slice(0, hintIndex).trim() : message.trim();
+  let detail =
+    hintIndex >= 0
+      ? message
+          .slice(hintIndex)
+          .replace(/^\s*hint:\s*/i, "")
+          .trim()
+      : "";
+  if (!detail && headline.length > 200) {
+    detail = headline;
+    headline = `${headline.slice(0, 200)}…`;
+  }
+  return (
+    <InlineAlert tone="danger">
+      <span className="break-words">{headline}</span>
+      {detail ? (
+        <details className="mt-1">
+          <summary className="cursor-pointer text-xs font-medium">
+            {t("webauto.browser.errorDetail", { defaultValue: "Troubleshooting details" })}
+          </summary>
+          <p className="mt-1 whitespace-pre-wrap break-words text-xs opacity-90">{detail}</p>
+        </details>
+      ) : null}
+    </InlineAlert>
   );
 }

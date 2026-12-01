@@ -3,11 +3,13 @@ browser through the BrowserSkill daemon + extension.
 
 Protocol 1.9 (bsk ≥0.5) shared-control flow, verified live:
 
-1. ``session start`` → ``navigate`` (no context needed) →
-   ``cooperate sync`` — the sync is both the handshake AND the observation:
-   it returns a ``context_id`` (required by DOM actions via ``--context``),
-   an ``observation_id`` (required by visual actions), and the VOM page text
-   whose ``@eN`` refs are the action targets.
+1. ``session start`` → ``cooperate sync`` → ``navigate --observation`` →
+   ``cooperate sync``. bsk ≥0.5 gates *every* action — navigation included —
+   on an **unused strict observation** issued by ``cooperate sync``, so a
+   freshly started session must sync before its first navigate. The sync is
+   also the handshake: it returns a ``context_id`` (required by DOM actions
+   via ``--context``), an ``observation_id`` (consumed by the next action),
+   and the VOM page text whose ``@eN`` refs are the action targets.
 2. DOM actions carry ``--context``; visual/untargeted actions also carry
    ``--observation``. After navigation or human intervention the context is
    stale — actions then fail with ``control_context_invalid`` /
@@ -28,6 +30,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import re
 import time
 from typing import Any
@@ -44,7 +47,17 @@ logger = logging.getLogger(__name__)
 _CMD: dict[str, list[str]] = {
     "session_start": ["session", "start", "--no-focus", "--json"],
     "session_stop": ["session", "stop", "{session}", "--json"],
-    "navigate": ["navigate", "{url}", "--session", "{session}", "--json"],
+    "navigate": [
+        "navigate",
+        "{url}",
+        "--session",
+        "{session}",
+        "--context",
+        "{context}",
+        "--observation",
+        "{observation}",
+        "--json",
+    ],
     "sync": ["cooperate", "sync", "--session", "{session}", "--json"],
     "tab_list": ["tab", "list", "--session", "{session}", "--json"],
     "click": ["click", "{selector}", "--session", "{session}", "--context", "{context}", "--json"],
@@ -105,8 +118,30 @@ _SESSION_START_TIMEOUT_S = 120.0
 # VOM observation line: `    @e1 link "Learn more" [→ iana.org]`
 _VOM_REF_RE = re.compile(r'^\s*@e(\d+)\s+([\w-]+)\s+"([^"]*)"(?:\s+\[→\s*([^\]]+)\])?', re.M)
 _VOM_ROOT_RE = re.compile(r'RootWebArea\s+"([^"]*)"')
-# bsk error reasons that mean "the control context is stale — sync first".
-_SYNC_STALE_REASONS = ("control_context_invalid", "cooperation_sync_required")
+
+# bsk draws its own floating "browser control overlay" into every page it
+# drives. The VOM exposes it as a button whose accessible name is the widget's
+# fixed client label ("kimi"), so it ends up in element lists and — worse — in
+# generated Playwright assertions (`getByRole('button', {name:'kimi'})`) that
+# can never pass outside the Agent Window. It is not part of the site under
+# test (verified by grepping the target's HTML), so drop it while decoding.
+# Override/extend with a comma-separated BSK_HOST_OVERLAY_NAMES when a future
+# bsk build renames the widget.
+_HOST_OVERLAY_NAMES: frozenset[str] = frozenset(
+    name.strip().lower()
+    for name in (os.environ.get("BSK_HOST_OVERLAY_NAMES") or "kimi").split(",")
+    if name.strip()
+)
+# bsk error reasons that mean "the control context / observation is stale or
+# already consumed — sync first, then retry the same action".
+_SYNC_STALE_REASONS = (
+    "control_context_invalid",
+    "cooperation_sync_required",
+    # the observation was never taken (fresh session) or was already consumed
+    # by a previous action — bsk ≥0.5 consumes one observation per action
+    "observation_required",
+    "unused strict observation",
+)
 
 
 class BskError(RuntimeError):
@@ -272,7 +307,9 @@ class BskBackend:
         (``effect_state == "none"``)."""
         if exc.effect_state and exc.effect_state != "none":
             return False
-        text = f"{exc.reason} {exc}"
+        # bsk's own hints are sentence-case ("Synchronize, inspect the result…"),
+        # so compare case-insensitively or the marker never matches.
+        text = f"{exc.reason} {exc}".lower()
         return any(marker in text for marker in _SYNC_STALE_REASONS) or "synchronize" in text
 
     async def _act(
@@ -349,13 +386,32 @@ class BskBackend:
         return "", ""
 
     async def navigate(self, session: BrowserSession, url: str) -> str:
-        # Navigation itself needs no context; it always re-syncs afterwards
-        # because the action invalidates the previous control context.
-        payload = await self._run(
-            self._render_cmd("navigate", session, url=url), timeout=_NAV_TIMEOUT_S
-        )
+        # bsk ≥0.5 consumes one *unused* observation per action and navigation
+        # is no exception, so this used to fail on the first step of every
+        # exploration ("observation_required"). A fresh session holds no
+        # observation — sync first, then navigate; if it is stale anyway,
+        # re-sync and retry once.
+        if not session.state.get("observation_id"):
+            try:
+                await self._sync(session)
+            except BskError as exc:
+                logger.info("pre-navigation sync failed (%s): %s", url, exc)
+        try:
+            payload = await self._run(
+                self._render_cmd("navigate", session, url=url), timeout=_NAV_TIMEOUT_S
+            )
+        except BskError as exc:
+            if not await self._resynced_error_retry(session, exc):
+                raise
+            await self._sync(session)
+            payload = await self._run(
+                self._render_cmd("navigate", session, url=url), timeout=_NAV_TIMEOUT_S
+            )
         final_url = str(payload.get("final_url") or payload.get("url") or url)
         session.current_url = final_url
+        # Navigation consumed the observation and invalidated the control
+        # context; refresh both so the next action starts from a clean pair.
+        session.state.pop("observation_id", None)
         try:
             await self._sync(session)
         except BskError as exc:
@@ -460,6 +516,9 @@ def _page_from_sync(payload: dict[str, Any], *, fallback_url: str) -> PageObserv
     elements: list[ElementInfo] = []
     for match in _VOM_REF_RE.finditer(text):
         ref, role, name, href = match.group(1), match.group(2), match.group(3), match.group(4)
+        if role == "button" and name.strip().lower() in _HOST_OVERLAY_NAMES:
+            # bsk's own control widget, not a page element — see the constant.
+            continue
         candidates = [f"@e{ref}"]
         if role and name:
             candidates.append(f"role={role}[name={json.dumps(name, ensure_ascii=False)}]")

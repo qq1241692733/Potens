@@ -166,6 +166,34 @@ RUN sed -i "s|http://deb.debian.org|${DEBIAN_MIRROR}|g" \
     libxrender1 \
     && rm -rf /var/lib/apt/lists/*
 
+# BrowserSkill CLI (``bsk``) — the Web-automation backend that drives a real,
+# logged-in browser through its extension. Without it the Web 自动化 panel
+# reports "本机未安装 bsk CLI" and only the headless Playwright path is left,
+# so it is baked into the image instead of being a per-deployment chore.
+#
+# Version is pinned on purpose: the CLI and the extension shipped in
+# web/public/extensions speak the same daemon protocol, and a floating
+# "latest" is how the two drift apart (a 0.6 CLI refuses a 0.5 extension with
+# "protocol major mismatch"). Bump both at once.
+#
+# The musl build is a static binary — it runs on this glibc image, on Alpine
+# runners, and on arm64 without extra runtime packages.
+ARG BSK_CLI_VERSION=0.5.0
+RUN set -eux; \
+    arch="$(dpkg --print-architecture)"; \
+    case "$arch" in \
+        amd64) target=x86_64-unknown-linux-musl ;; \
+        arm64) target=aarch64-unknown-linux-musl ;; \
+        *) echo "bsk: unsupported architecture $arch" >&2; exit 1 ;; \
+    esac; \
+    url="https://github.com/Tencent/BrowserSkill/releases/download/cli-v${BSK_CLI_VERSION}/bsk-v${BSK_CLI_VERSION}-${target}.tar.gz"; \
+    echo "Installing bsk ${BSK_CLI_VERSION} (${target})"; \
+    curl -fsSL --retry 3 --retry-delay 2 -o /tmp/bsk.tar.gz "$url"; \
+    tar -xzf /tmp/bsk.tar.gz -C /tmp bsk; \
+    install -m 0755 /tmp/bsk /usr/local/bin/bsk; \
+    rm -f /tmp/bsk /tmp/bsk.tar.gz; \
+    bsk --version
+
 # Copy Node.js from node-runtime stage (platform-matched binary)
 COPY --from=node-runtime /usr/local/bin/node /usr/local/bin/node
 COPY --from=node-runtime /usr/local/lib/node_modules /usr/local/lib/node_modules
@@ -228,6 +256,12 @@ RUN groupadd --system --gid 1000 deeptutor \
     && useradd --system --uid 1000 --gid 1000 --no-create-home --shell /usr/sbin/nologin deeptutor \
     && mkdir -p /home/deeptutor/.local/lib/python3.11/site-packages /home/deeptutor/.local/bin \
     && chown -R deeptutor:deeptutor /home/deeptutor /app/data /app/web/.next
+
+# bsk keeps its daemon socket, pairing file and logs under ``$HOME/.bsk``. The
+# backend runs as ``deeptutor`` with HOME=/home/deeptutor, so that directory
+# must exist and be owned by that user — otherwise ``bsk status`` fails with a
+# permission error the panel can only report as "daemon unavailable".
+RUN mkdir -p /home/deeptutor/.bsk && chown -R deeptutor:deeptutor /home/deeptutor/.bsk
 
 # supervisord config is split into two files so the production and development
 # images share one daemon-level [supervisord] section instead of duplicating it:
@@ -459,6 +493,16 @@ echo "📌 Auth enabled: ${DEEPTUTOR_AUTH_ENABLED:-false}"
 
 echo "📌 Backend Port: ${BACKEND_PORT}"
 echo "📌 Frontend Port: ${FRONTEND_PORT}"
+
+# Web 自动化 drives the browser through the BrowserSkill CLI, which is baked
+# into this image. Say so at boot: it is the first thing to check when the
+# panel claims the CLI is missing, and a one-line smoke test costs nothing.
+# Missing is a warning, never fatal — the rest of the platform runs without it.
+if command -v bsk >/dev/null 2>&1; then
+    echo "📌 BrowserSkill CLI: $(bsk --version 2>/dev/null | head -n 1)"
+else
+    echo "⚠️  BrowserSkill CLI (bsk) not found — Web 自动化 falls back to headless only"
+fi
 
 echo "============================================"
 echo "📦 Configuration loaded from:"
