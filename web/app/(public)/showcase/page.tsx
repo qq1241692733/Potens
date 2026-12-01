@@ -6,12 +6,19 @@ import { useTranslation } from "react-i18next";
 import {
   AlertTriangle,
   ArrowRight,
+  ArrowUpRight,
+  Boxes,
   CheckCircle2,
+  GripVertical,
+  FileCode2,
+  GitBranch,
   Globe,
   Layers,
   Lock,
   Network,
+  PlugZap,
   ShieldCheck,
+  Sparkles,
 } from "lucide-react";
 
 /**
@@ -141,17 +148,164 @@ const TONE: Record<string, string> = {
 };
 
 const WEB_STEPS: { key: string; fb: string }[] = [
-  { key: "showcase.auto.web.s1", fb: "Explore the real pages" },
-  { key: "showcase.auto.web.s2", fb: "Record pages, elements, flows" },
-  { key: "showcase.auto.web.s3", fb: "Generate the scripts" },
-  { key: "showcase.auto.web.s4", fb: "Validate in a sandbox" },
+  { key: "showcase.auto.web.s1", fb: "装上扩展，连上你自己的浏览器" },
+  { key: "showcase.auto.web.s2", fb: "在真实页面里点一遍，录页面、元素与流程" },
+  { key: "showcase.auto.web.s3", fb: "生成 Playwright 脚本" },
+  { key: "showcase.auto.web.s4", fb: "沙箱里校验运行，页面变了先重跑再修" },
+  { key: "showcase.auto.web.s5", fb: "人工接管：同一个标签页，人随时接手" },
 ];
 
 const API_STEPS: { key: string; fb: string }[] = [
-  { key: "showcase.auto.api.s1", fb: "Import the interface docs" },
-  { key: "showcase.auto.api.s2", fb: "Rules generate first" },
-  { key: "showcase.auto.api.s3", fb: "AI fills the gaps" },
-  { key: "showcase.auto.api.s4", fb: "Run, then repair" },
+  { key: "showcase.auto.api.s1", fb: "导入接口文档" },
+  { key: "showcase.auto.api.s2", fb: "批量生成单接口用例：每个接口一组边界与参数组合" },
+  { key: "showcase.auto.api.s3", fb: "批量生成场景用例：按调用链把接口串成业务流程" },
+  { key: "showcase.auto.api.s4", fb: "规则先铺底，AI 只补规则铺不到的" },
+  { key: "showcase.auto.api.s5", fb: "执行：环境变量、断言分级、依赖编排" },
+];
+
+/**
+ * One script, ten runs. The squares are the whole point: a pass rate is a
+ * number, a run history is a shape — you can see a script that fails every
+ * third run without reading any of it.
+ */
+const RECENT_RUNS: {
+  id: string;
+  key: string;
+  fb: string;
+  runs: ("pass" | "fail" | "skip")[];
+  rate: string;
+}[] = [
+  {
+    id: "web/checkout",
+    key: "showcase.data.r1",
+    fb: "结算：优惠券叠加后金额正确",
+    runs: ["pass", "pass", "pass", "pass", "pass", "pass", "pass", "pass", "pass", "pass"],
+    rate: "10/10",
+  },
+  {
+    id: "api/POST /orders",
+    key: "showcase.data.r2",
+    fb: "下单：库存不足时返回 409",
+    runs: ["pass", "pass", "pass", "fail", "pass", "pass", "pass", "pass", "pass", "pass"],
+    rate: "9/10",
+  },
+  {
+    id: "web/cart-edit",
+    key: "showcase.data.r3",
+    fb: "购物车：数量改到 0 时拦截",
+    runs: ["pass", "fail", "pass", "fail", "pass", "fail", "pass", "pass", "fail", "pass"],
+    rate: "6/10",
+  },
+];
+
+const RATE_TILES: { key: string; label: string; fb: string; bodyKey: string; bodyFb: string }[] = [
+  {
+    key: "adoption",
+    label: "showcase.trust.a.label",
+    fb: "采纳率",
+    bodyKey: "showcase.trust.a.body",
+    bodyFb: "通过的测试点 ÷ 有效测试点",
+  },
+  {
+    key: "detection",
+    label: "showcase.trust.d.label",
+    fb: "检出率",
+    bodyKey: "showcase.trust.d.body",
+    bodyFb: "带已校验出处、且真的测到了的测试点占比",
+  },
+  {
+    key: "fp",
+    label: "showcase.trust.f.label",
+    fb: "误报率",
+    bodyKey: "showcase.trust.f.body",
+    bodyFb: "标为误报 ÷ 全部拒绝——误报只是拒绝的一种",
+  },
+];
+
+const REJECT_REASONS: { key: string; fb: string; pct: number }[] = [
+  { key: "showcase.trust.r1", fb: "重复：已有用例覆盖", pct: 42 },
+  { key: "showcase.trust.r2", fb: "超范围：原文没提", pct: 28 },
+  { key: "showcase.trust.r3", fb: "误读原文，需要改写", pct: 18 },
+  { key: "showcase.trust.r4", fb: "不可测，缺前置条件", pct: 12 },
+];
+
+/** Sample batch numbers, kept consistent with the 38-point batch above. */
+const RATE_VALUES: Record<string, string> = {
+  adoption: "68.4%",
+  detection: "71.1%",
+  fp: "5.3%",
+};
+
+const RATE_COUNTS: Record<string, string> = {
+  adoption: "26 / 38",
+  detection: "27 / 38",
+  fp: "2 / 38",
+};
+
+/** One row per scenario — the level a reviewer actually argues about. */
+const QUALITY_SCENARIOS: {
+  key: string;
+  fb: string;
+  points: number;
+  adoption: string;
+  detection: string;
+  fp: string;
+}[] = [
+  { key: "showcase.trust.s1", fb: "购物车 · 数量与库存", points: 14, adoption: "78.6%", detection: "85.7%", fp: "0.0%" },
+  { key: "showcase.trust.s2", fb: "结算 · 优惠与分摊", points: 12, adoption: "66.7%", detection: "66.7%", fp: "8.3%" },
+  { key: "showcase.trust.s3", fb: "订单 · 取消与退款", points: 8, adoption: "50.0%", detection: "50.0%", fp: "12.5%" },
+  { key: "showcase.trust.s4", fb: "跨场景 · 整体", points: 4, adoption: "75.0%", detection: "75.0%", fp: "0.0%" },
+];
+
+const REPORT_ROWS: { id: string; key: string; fb: string; rates: string; state: "archived" | "draft" }[] = [
+  { id: "2026-11-30 · 1544", key: "showcase.trust.p1", fb: "购物车 PRD v2.3 · 38 点 / 26 用例", rates: "68.4 / 71.1 / 5.3", state: "archived" },
+  { id: "2026-11-28 · 0912", key: "showcase.trust.p2", fb: "结算流程 v1.9 · 24 点 / 18 用例", rates: "62.5 / 66.7 / 8.3", state: "archived" },
+  { id: "2026-11-26 · 1730", key: "showcase.trust.p3", fb: "订单中心 v3.1 · 31 点 / 22 用例", rates: "58.1 / 61.3 / 12.9", state: "draft" },
+];
+
+/** Roadmap: the code-graph capability, drawn as the one screen it would add. */
+const GRAPH_COLUMNS: {
+  title: string;
+  tone: "up" | "start" | "down";
+  nodes: { name: string; file: string; tests: "yes" | "no" | "stale" }[];
+}[] = [
+  {
+    title: "上游 2 层",
+    tone: "up",
+    nodes: [
+      { name: "handle_chat_turn", file: "api/routes/chat.py", tests: "yes" },
+      { name: "resume_session", file: "api/routes/session.py", tests: "no" },
+    ],
+  },
+  {
+    title: "起点",
+    tone: "start",
+    nodes: [{ name: "run", file: "agents/runner.py", tests: "yes" }],
+  },
+  {
+    title: "下游 2 层",
+    tone: "down",
+    nodes: [
+      { name: "execute", file: "tools/registry.py", tests: "yes" },
+      { name: "chat", file: "llm/gateway.py", tests: "stale" },
+      { name: "retrieve", file: "rag/retriever.py", tests: "no" },
+    ],
+  },
+];
+
+const GRAPH_CAPS: { key: string; fb: string }[] = [
+  { key: "showcase.road.c1", fb: "调用链：往上 N 层谁调它，往下 N 层它调谁" },
+  { key: "showcase.road.c2", fb: "变更影响面：改了哪几个符号 → 哪些接口 → 哪条业务流程" },
+  { key: "showcase.road.c3", fb: "覆盖率与热点：高入度、低覆盖的符号优先补用例" },
+  { key: "showcase.road.c4", fb: "反哺设计：受影响符号直接进测试点草稿，不用人再翻代码" },
+];
+
+const GRAPH_STACK = [
+  "tree-sitter AST",
+  "调用 / 符号图",
+  "增量索引",
+  "SQLite 图存储",
+  "MCP 接口",
 ];
 
 /** Six cases out of a batch: three hang on the changed sentence, three do not. */
@@ -211,11 +365,30 @@ export default function ShowcasePage() {
               {t("showcase.nav.automation", { defaultValue: "自动化" })}
             </a>
             <a
+              href="#trust"
+              className="hidden rounded-lg px-3 py-1.5 text-[13px] text-muted-foreground transition-colors hover:text-foreground lg:inline-flex"
+            >
+              {t("showcase.nav.trust", { defaultValue: "质量度量" })}
+            </a>
+            <a
               href="#impact"
               className="hidden rounded-lg px-3 py-1.5 text-[13px] text-muted-foreground transition-colors hover:text-foreground lg:inline-flex"
             >
               {t("showcase.nav.impact", { defaultValue: "需求变更" })}
             </a>
+            <a
+              href="#roadmap"
+              className="hidden rounded-lg px-3 py-1.5 text-[13px] text-muted-foreground transition-colors hover:text-foreground xl:inline-flex"
+            >
+              {t("showcase.nav.roadmap", { defaultValue: "路线图" })}
+            </a>
+            <Link
+              href="/showcase/capabilities"
+              className="ml-1 hidden items-center gap-1 rounded-lg border border-border px-3 py-1.5 text-[13px] text-foreground transition-colors hover:bg-muted sm:inline-flex"
+            >
+              {t("showcase.nav.capabilities", { defaultValue: "能力详解" })}
+              <ArrowUpRight className="h-3.5 w-3.5" aria-hidden />
+            </Link>
             <Link
               href="/chat"
               className="ml-1 rounded-lg bg-primary px-3.5 py-1.5 text-[13px] font-medium text-primary-foreground transition-opacity hover:opacity-90"
@@ -266,6 +439,13 @@ export default function ShowcasePage() {
                 >
                   {t("showcase.hero.secondaryCta", { defaultValue: "看一条证据链" })}
                 </a>
+                <Link
+                  href="/showcase/capabilities"
+                  className="inline-flex items-center gap-1.5 px-1 py-2.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
+                >
+                  {t("showcase.hero.detailCta", { defaultValue: "能力详解" })}
+                  <ArrowUpRight className="h-3.5 w-3.5" aria-hidden />
+                </Link>
               </div>
             </div>
 
@@ -716,25 +896,32 @@ export default function ShowcasePage() {
                 <h3 className="font-serif text-[15px] font-semibold tracking-tight">
                   {t("showcase.auto.web.title", { defaultValue: "Web" })}
                 </h3>
-                <span className="ml-auto text-[10.5px] text-muted-foreground">Playwright</span>
+                <span className="ml-auto inline-flex items-center gap-1 text-[10.5px] text-muted-foreground">
+                  <PlugZap className="h-3 w-3" aria-hidden />
+                  {t("showcase.auto.web.meta", { defaultValue: "扩展驱动 · 真浏览器" })}
+                </span>
               </div>
               <ol className="relative mt-4 space-y-2 pl-4">
                 <span aria-hidden className="absolute bottom-2 left-[3px] top-2 w-px bg-border" />
-                {WEB_STEPS.map((step) => (
+                {WEB_STEPS.map((step, i) => (
                   <li key={step.key} className="relative">
                     <span
                       aria-hidden
                       className="absolute -left-4 top-[10px] h-1.5 w-1.5 rounded-full bg-primary/50"
                     />
-                    <span className="block rounded-lg border border-border bg-muted/40 px-2.5 py-1.5 text-[12px] text-foreground/85">
-                      {t(step.key, { defaultValue: step.fb })}
+                    <span className="flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-2.5 py-1.5 text-[12px] text-foreground/85">
+                      {i === WEB_STEPS.length - 1 && (
+                        <GripVertical className="h-3 w-3 shrink-0 text-primary" aria-hidden />
+                      )}
+                      <span className="min-w-0">{t(step.key, { defaultValue: step.fb })}</span>
                     </span>
                   </li>
                 ))}
               </ol>
               <p className="mt-3.5 text-[11.5px] leading-relaxed text-muted-foreground">
                 {t("showcase.auto.web.note", {
-                  defaultValue: "脚本按页面和流程生成；页面一变，先重跑校验，再交给 AI 修。",
+                  defaultValue:
+                    "脚本按页面和流程生成；执行在浏览器里看得见，卡住时人可以直接接手，Agent 让位、接着往下跑。",
                 })}
               </p>
             </div>
@@ -748,7 +935,7 @@ export default function ShowcasePage() {
                   {t("showcase.auto.api.title", { defaultValue: "接口" })}
                 </h3>
                 <span className="ml-auto text-[10.5px] text-muted-foreground">
-                  {t("showcase.auto.api.meta", { defaultValue: "7 种文档" })}
+                  {t("showcase.auto.api.meta", { defaultValue: "单接口 + 场景，批量生成" })}
                 </span>
               </div>
               <ol className="relative mt-4 space-y-2 pl-4">
@@ -768,9 +955,108 @@ export default function ShowcasePage() {
               <p className="mt-3.5 text-[11.5px] leading-relaxed text-muted-foreground">
                 {t("showcase.auto.api.note", {
                   defaultValue:
-                    "OpenAPI、Swagger、Postman、Apifox、YApi、HAR、cURL 都能导。规则引擎先铺底，AI 只补规则铺不到的。",
+                    "OpenAPI、Swagger、Postman、Apifox、YApi、HAR、cURL 都能导。同名用例自动判重，跳过的也记账。",
                 })}
               </p>
+            </div>
+          </div>
+
+          {/* Run history — the part that makes "passed" mean something over time */}
+          <div className="mt-5 grid gap-5 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)]">
+            <div className="overflow-hidden rounded-2xl border border-border bg-card">
+              <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border px-4 py-3">
+                <h3 className="text-[11.5px] font-medium">
+                  {t("showcase.data.runsTitle", { defaultValue: "单条脚本的近期通过率" })}
+                </h3>
+                <span className="text-[10.5px] text-muted-foreground">
+                  {t("showcase.data.runsMeta", { defaultValue: "最近 10 次运行 · 方块 = 一次执行" })}
+                </span>
+              </div>
+              <ul className="divide-y divide-border">
+                {RECENT_RUNS.map((row) => (
+                  <li key={row.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-2.5">
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[11.5px] text-foreground">{t(row.key, { defaultValue: row.fb })}</p>
+                      <p className="truncate font-mono text-[10px] text-muted-foreground/80">{row.id}</p>
+                    </div>
+                    <div className="flex items-center gap-[3px]" aria-hidden>
+                      {row.runs.map((state, i) => (
+                        <span
+                          key={i}
+                          className={`h-2.5 w-2.5 rounded-[2px] ${
+                            state === "pass"
+                              ? "bg-[var(--success)]"
+                              : state === "fail"
+                                ? "bg-destructive"
+                                : "bg-border"
+                          }`}
+                        />
+                      ))}
+                    </div>
+                    <span className="w-12 shrink-0 text-right text-[11px] tabular-nums text-muted-foreground">
+                      {row.rate}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <p className="flex flex-wrap items-center gap-3 border-t border-border px-4 py-2.5 text-[10.5px] text-muted-foreground">
+                <span className="inline-flex items-center gap-1.5">
+                  <span aria-hidden className="h-2 w-2 rounded-[2px] bg-[var(--success)]" />
+                  {t("showcase.data.pass", { defaultValue: "通过" })}
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span aria-hidden className="h-2 w-2 rounded-[2px] bg-destructive" />
+                  {t("showcase.data.fail", { defaultValue: "失败" })}
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span aria-hidden className="h-2 w-2 rounded-[2px] bg-border" />
+                  {t("showcase.data.skip", { defaultValue: "跳过" })}
+                </span>
+                <span className="ml-auto">
+                  {t("showcase.data.runsFoot", { defaultValue: "抖动到一定程度的脚本会被自动隔离，不再占执行时间。" })}
+                </span>
+              </p>
+            </div>
+
+            <div className="flex flex-col gap-4">
+              <div className="rounded-2xl border border-border bg-card p-4">
+                <h3 className="text-[11.5px] font-medium">
+                  {t("showcase.data.reportTitle", { defaultValue: "一次运行，看到的是一份报告" })}
+                </h3>
+                <ul className="mt-2.5 space-y-1.5 text-[11.5px] leading-relaxed text-muted-foreground">
+                  <li className="flex gap-2">
+                    <span aria-hidden className="mt-[7px] h-1 w-1 shrink-0 rounded-full bg-primary/50" />
+                    {t("showcase.data.report1", { defaultValue: "逐条结果、耗时、失败截图与请求快照" })}
+                  </li>
+                  <li className="flex gap-2">
+                    <span aria-hidden className="mt-[7px] h-1 w-1 shrink-0 rounded-full bg-primary/50" />
+                    {t("showcase.data.report2", { defaultValue: "断言分布：只验了状态码的用例一眼可见" })}
+                  </li>
+                  <li className="flex gap-2">
+                    <span aria-hidden className="mt-[7px] h-1 w-1 shrink-0 rounded-full bg-primary/50" />
+                    {t("showcase.data.report3", { defaultValue: "接口覆盖率：哪些接口还没有一条有效用例" })}
+                  </li>
+                </ul>
+              </div>
+              <div className="rounded-2xl border border-border bg-card p-4">
+                <h3 className="text-[11.5px] font-medium">
+                  {t("showcase.data.govTitle", { defaultValue: "失败之后" })}
+                </h3>
+                <ul className="mt-2.5 space-y-1.5 text-[11.5px] leading-relaxed text-muted-foreground">
+                  <li className="flex gap-2">
+                    <span aria-hidden className="mt-[7px] h-1 w-1 shrink-0 rounded-full bg-primary/50" />
+                    {t("showcase.data.gov1", { defaultValue: "失败脚本先重跑校验，再交给 AI 修" })}
+                  </li>
+                  <li className="flex gap-2">
+                    <span aria-hidden className="mt-[7px] h-1 w-1 shrink-0 rounded-full bg-primary/50" />
+                    {t("showcase.data.gov2", { defaultValue: "修复只改请求与定位器，不动断言" })}
+                  </li>
+                  <li className="flex gap-2">
+                    <span aria-hidden className="mt-[7px] h-1 w-1 shrink-0 rounded-full bg-primary/50" />
+                    {t("showcase.data.gov3", { defaultValue: "从失败运行一键起草缺陷" })}
+                  </li>
+                </ul>
+              </div>
             </div>
           </div>
 
@@ -796,6 +1082,199 @@ export default function ShowcasePage() {
               </dd>
             </div>
           </dl>
+        </section>
+
+        {/* ── Trust ─────────────────────────────────────────────────────
+            Three rates, one fixed denominator, and the only honest way to
+            publish them: state the formula next to the number, break the
+            batch down by scenario, and keep every rejection with a reason so
+            "false positive" stays a subset of "rejected" rather than a
+            self-awarded badge. */}
+        <section id="trust" className="mx-auto w-full max-w-6xl scroll-mt-16 px-4 pt-16 lg:px-6 lg:pt-24">
+          <div className="mb-8 flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
+            <div>
+              <SectionLabel>{t("showcase.trust.eyebrow", { defaultValue: "质量度量" })}</SectionLabel>
+              <h2 className="font-serif text-2xl font-semibold tracking-tight lg:text-3xl">
+                {t("showcase.trust.title", { defaultValue: "用例好不好，用三个数说话" })}
+              </h2>
+            </div>
+            <span className="pb-1 text-[11px] text-muted-foreground">
+              {t("showcase.trust.note", { defaultValue: "口径固定：分母排除失效点，未审完标暂定" })}
+            </span>
+          </div>
+
+          <div className="grid gap-5 lg:grid-cols-[minmax(0,1.06fr)_minmax(0,0.94fr)] lg:gap-6">
+            {/* Left: the three rates, then why points were rejected */}
+            <div className="rounded-2xl border border-border bg-card p-5">
+              <dl className="grid gap-4 sm:grid-cols-3">
+                {RATE_TILES.map((tile) => (
+                  <div key={tile.key} className="min-w-0">
+                    <dt className="text-[11px] text-muted-foreground">
+                      {t(tile.label, { defaultValue: tile.fb })}
+                    </dt>
+                    <dd>
+                      <span className="mt-1 block text-2xl font-semibold tabular-nums tracking-tight">
+                        {RATE_VALUES[tile.key]}
+                      </span>
+                      <span className="mt-0.5 block font-mono text-[10px] tabular-nums text-muted-foreground/80">
+                        {RATE_COUNTS[tile.key]}
+                      </span>
+                      <span className="mt-2 block text-[10.5px] leading-relaxed text-muted-foreground">
+                        {t(tile.bodyKey, { defaultValue: tile.bodyFb })}
+                      </span>
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+
+              <div className="mt-5 border-t border-border pt-4">
+                <div className="flex items-baseline justify-between gap-2">
+                  <h3 className="text-[10.5px] font-medium tracking-wide text-muted-foreground">
+                    {t("showcase.trust.rejectTitle", { defaultValue: "拒绝原因分布" })}
+                  </h3>
+                  <span className="text-[10px] text-muted-foreground/80">
+                    {t("showcase.trust.rejectMeta", { defaultValue: "12 条拒绝" })}
+                  </span>
+                </div>
+                <ul className="mt-2.5 space-y-2">
+                  {REJECT_REASONS.map((row) => (
+                    <li key={row.key} className="flex items-center gap-2.5">
+                      <span className="w-[42%] shrink-0 truncate text-[11px] text-foreground/85">
+                        {t(row.key, { defaultValue: row.fb })}
+                      </span>
+                      <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
+                        <span
+                          className="block h-full rounded-full bg-primary/45"
+                          style={{ width: `${row.pct}%` }}
+                        />
+                      </span>
+                      <span className="w-8 shrink-0 text-right text-[10px] tabular-nums text-muted-foreground">
+                        {row.pct}%
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-3.5 text-[10.5px] leading-relaxed text-muted-foreground">
+                  {t("showcase.trust.rejectFoot", {
+                    defaultValue:
+                      "拒绝必须选原因。只把「原文没提、读错了」计入误报；重复与超范围算正常收敛，不抹黑模型。",
+                  })}
+                </p>
+              </div>
+            </div>
+
+            {/* Right: the report — one per batch, archived as a test asset */}
+            <div className="overflow-hidden rounded-2xl border border-border bg-card">
+              <div className="flex items-baseline justify-between gap-3 border-b border-border px-4 py-3">
+                <h3 className="text-[11.5px] font-medium">
+                  {t("showcase.trust.reportTitle", { defaultValue: "每批次一份质量报告" })}
+                </h3>
+                <span className="text-[10.5px] text-muted-foreground">
+                  {t("showcase.trust.reportMeta", { defaultValue: "采纳 / 检出 / 误报" })}
+                </span>
+              </div>
+              <ul className="divide-y divide-border">
+                {REPORT_ROWS.map((row) => (
+                  <li key={row.id} className="flex items-center gap-2.5 px-4 py-2.5">
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[11.5px] text-foreground">
+                        {t(row.key, { defaultValue: row.fb })}
+                      </p>
+                      <p className="truncate font-mono text-[10px] text-muted-foreground/80">
+                        {row.id}
+                      </p>
+                    </div>
+                    <span className="shrink-0 font-mono text-[10.5px] tabular-nums text-muted-foreground">
+                      {row.rates}
+                    </span>
+                    <span
+                      className={`shrink-0 rounded px-1.5 py-0.5 text-[9.5px] ${
+                        row.state === "archived"
+                          ? "bg-[var(--success-surface)] font-medium text-[var(--success-foreground)]"
+                          : "border border-border text-muted-foreground"
+                      }`}
+                    >
+                      {row.state === "archived"
+                        ? t("showcase.trust.archived", { defaultValue: "已归档" })
+                        : t("showcase.trust.draft", { defaultValue: "草稿" })}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <ul className="space-y-1.5 border-t border-border px-4 py-3 text-[11px] leading-relaxed text-muted-foreground">
+                <li className="flex gap-2">
+                  <span aria-hidden className="mt-[7px] h-1 w-1 shrink-0 rounded-full bg-primary/50" />
+                  {t("showcase.trust.report1", {
+                    defaultValue: "正文是 Markdown：概览、按场景、拒绝清单、误报清单，逐条带原因",
+                  })}
+                </li>
+                <li className="flex gap-2">
+                  <span aria-hidden className="mt-[7px] h-1 w-1 shrink-0 rounded-full bg-primary/50" />
+                  {t("showcase.trust.report2", {
+                    defaultValue: "分析完成、用例生成完、评审收敛都会自动刷新，不用人点",
+                  })}
+                </li>
+                <li className="flex gap-2">
+                  <span aria-hidden className="mt-[7px] h-1 w-1 shrink-0 rounded-full bg-primary/50" />
+                  {t("showcase.trust.report3", {
+                    defaultValue: "同批次重复生成只覆盖不追加，报告随批次一起留档",
+                  })}
+                </li>
+              </ul>
+            </div>
+          </div>
+
+          {/* Scenario breakdown — the table a test lead forwards upward */}
+          <div className="mt-5 overflow-hidden rounded-2xl border border-border bg-card">
+            <div className="flex items-baseline justify-between gap-3 border-b border-border px-4 py-3">
+              <h3 className="text-[11.5px] font-medium">
+                {t("showcase.trust.scTitle", { defaultValue: "按场景拆开看" })}
+              </h3>
+              <span className="text-[10.5px] text-muted-foreground">
+                {t("showcase.trust.scMeta", { defaultValue: "跨场景单列一行，不摊进各场景" })}
+              </span>
+            </div>
+            <table className="w-full text-[11.5px]">
+              <thead>
+                <tr className="border-b border-border text-[10px] text-muted-foreground">
+                  <th className="px-4 py-2 text-left font-medium">
+                    {t("showcase.trust.thScene", { defaultValue: "场景" })}
+                  </th>
+                  <th className="w-16 px-2 py-2 text-right font-medium">
+                    {t("showcase.trust.thPoints", { defaultValue: "测试点" })}
+                  </th>
+                  <th className="w-20 px-2 py-2 text-right font-medium">
+                    {t("showcase.trust.thAdoption", { defaultValue: "采纳率" })}
+                  </th>
+                  <th className="w-20 px-2 py-2 text-right font-medium">
+                    {t("showcase.trust.thDetection", { defaultValue: "检出率" })}
+                  </th>
+                  <th className="w-20 px-4 py-2 text-right font-medium">
+                    {t("showcase.trust.thFp", { defaultValue: "误报率" })}
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {QUALITY_SCENARIOS.map((row) => (
+                  <tr key={row.key}>
+                    <td className="px-4 py-2 text-foreground/90">
+                      {t(row.key, { defaultValue: row.fb })}
+                    </td>
+                    <td className="px-2 py-2 text-right tabular-nums text-muted-foreground">
+                      {row.points}
+                    </td>
+                    <td className="px-2 py-2 text-right tabular-nums">{row.adoption}</td>
+                    <td className="px-2 py-2 text-right tabular-nums text-[var(--success)]">
+                      {row.detection}
+                    </td>
+                    <td className="px-4 py-2 text-right tabular-nums text-destructive/90">
+                      {row.fp}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </section>
 
         {/* ── Impact ────────────────────────────────────────────────────
@@ -901,6 +1380,184 @@ export default function ShowcasePage() {
                   defaultValue: "已评审过的其余用例不复核，也不重新生成。",
                 })}
               </p>
+            </div>
+          </div>
+        </section>
+
+        {/* ── Roadmap ───────────────────────────────────────────────────
+            The next capability, shown as the screen it would add rather
+            than as a bullet. Marked 待推出 everywhere: a roadmap that looks
+            like a shipped feature is the fastest way to lose trust on a page
+            whose whole argument is traceability. */}
+        <section id="roadmap" className="mx-auto w-full max-w-6xl scroll-mt-16 px-4 pt-16 lg:px-6 lg:pt-24">
+          <div className="mb-8 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+            <div>
+              <SectionLabel>{t("showcase.road.eyebrow", { defaultValue: "路线图" })}</SectionLabel>
+              <h2 className="font-serif text-2xl font-semibold tracking-tight lg:text-3xl">
+                {t("showcase.road.title", { defaultValue: "让调用链告诉你要测什么" })}
+              </h2>
+            </div>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-primary/40 bg-primary/[0.04] px-2.5 py-1 text-[10.5px] font-medium text-primary">
+              <Sparkles className="h-3 w-3" aria-hidden />
+              {t("showcase.road.badge", { defaultValue: "待推出 · 设计中" })}
+            </span>
+          </div>
+
+          <p className="mb-6 max-w-2xl text-[13px] leading-relaxed text-muted-foreground">
+            {t("showcase.road.lede", {
+              defaultValue:
+                "需求告诉你该测什么，代码告诉你改了哪里。把 AST 解析出来的模块、路由与调用关系连成一张图，设计用例时就多一层依据：这个改动落在哪个方法，谁在调它，哪些已有用例会被牵动。",
+            })}
+          </p>
+
+          <div className="grid gap-5 lg:grid-cols-[minmax(0,1.18fr)_minmax(0,0.82fr)] lg:gap-6">
+            {/* The graph, drawn flat: three call layers plus the hover card */}
+            <div className="relative overflow-hidden rounded-2xl border border-border bg-card">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-4 py-3">
+                <span className="inline-flex items-center gap-1.5 text-[11.5px] font-medium">
+                  <GitBranch className="h-3.5 w-3.5 text-primary" aria-hidden />
+                  {t("showcase.road.graphTitle", { defaultValue: "调用图" })}
+                </span>
+                <span className="font-mono text-[10px] text-muted-foreground/80">
+                  deeptutor/ · main
+                </span>
+                <span className="ml-auto flex items-center gap-2 text-[10px] text-muted-foreground">
+                  <span className="rounded border border-border px-1.5 py-0.5">
+                    {t("showcase.road.depth", { defaultValue: "上下游各 2 层" })}
+                  </span>
+                  <span className="rounded border border-border px-1.5 py-0.5">
+                    {t("showcase.road.incremental", { defaultValue: "增量索引" })}
+                  </span>
+                </span>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2 px-4 pb-3 pt-4">
+                {GRAPH_COLUMNS.map((col) => (
+                  <div key={col.title} className="min-w-0">
+                    <p className="mb-2 text-[10px] text-muted-foreground">
+                      {t(
+                        col.tone === "up"
+                          ? "showcase.road.colUp"
+                          : col.tone === "start"
+                            ? "showcase.road.colStart"
+                            : "showcase.road.colDown",
+                        { defaultValue: col.title },
+                      )}
+                    </p>
+                    <ul className="space-y-1.5">
+                      {col.nodes.map((node) => (
+                        <li
+                          key={node.name}
+                          className={`rounded-lg border px-2 py-1.5 ${
+                            col.tone === "start"
+                              ? "border-primary/45 bg-primary/[0.06]"
+                              : "border-border bg-muted/35"
+                          }`}
+                        >
+                          <p className="flex items-center gap-1.5 truncate font-mono text-[10.5px] text-foreground">
+                            <span
+                              aria-hidden
+                              className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                                node.tests === "yes"
+                                  ? "bg-[var(--success)]"
+                                  : node.tests === "stale"
+                                    ? "bg-[var(--warning-foreground)]"
+                                    : "bg-border"
+                              }`}
+                            />
+                            {node.name}
+                          </p>
+                          <p className="mt-0.5 truncate pl-3 font-mono text-[9.5px] text-muted-foreground/80">
+                            {node.file}
+                          </p>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </div>
+
+              {/* Hover card: what a node opens into */}
+              <div className="mx-4 mb-4 rounded-xl border border-border bg-background p-3 shadow-sm">
+                <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                  <span className="font-mono text-[11px] font-medium text-foreground">
+                    run(token, session)
+                  </span>
+                  <span className="font-mono text-[9.5px] text-muted-foreground">
+                    agents/runner.py:112
+                  </span>
+                  <span className="ml-auto rounded bg-[var(--warning-surface)] px-1.5 py-0.5 text-[9.5px] text-[var(--warning-foreground)]">
+                    {t("showcase.road.partial", { defaultValue: "部分覆盖" })}
+                  </span>
+                </div>
+                <dl className="mt-2 grid grid-cols-3 gap-2 text-[10px]">
+                  {[
+                    { k: t("showcase.road.kUp", { defaultValue: "上游" }), v: "2" },
+                    { k: t("showcase.road.kDown", { defaultValue: "下游" }), v: "3" },
+                    { k: t("showcase.road.kCases", { defaultValue: "关联系例" }), v: "4" },
+                  ].map((cell) => (
+                    <div key={cell.k} className="rounded-md bg-muted/50 px-2 py-1">
+                      <dt className="text-muted-foreground">{cell.k}</dt>
+                      <dd className="mt-0.5 text-[12px] font-semibold tabular-nums">{cell.v}</dd>
+                    </div>
+                  ))}
+                </dl>
+                <p className="mt-2 flex items-center gap-1.5 text-[10px] text-muted-foreground">
+                  <FileCode2 className="h-3 w-3 shrink-0" aria-hidden />
+                  {t("showcase.road.hover", {
+                    defaultValue: "点节点可看签名、调用点与被哪些用例覆盖",
+                  })}
+                </p>
+              </div>
+            </div>
+
+            {/* What it unlocks, and what it is built on */}
+            <div className="flex flex-col gap-4">
+              <ul className="space-y-2.5 rounded-2xl border border-border bg-card p-4">
+                {GRAPH_CAPS.map((cap) => (
+                  <li key={cap.key} className="flex gap-2 text-[11.5px] leading-relaxed">
+                    <span aria-hidden className="mt-[7px] h-1 w-1 shrink-0 rounded-full bg-primary/50" />
+                    <span className="text-foreground/85">{t(cap.key, { defaultValue: cap.fb })}</span>
+                  </li>
+                ))}
+              </ul>
+
+              <div className="rounded-2xl border border-border bg-card p-4">
+                <h3 className="flex items-center gap-1.5 text-[10.5px] font-medium tracking-wide text-muted-foreground">
+                  <Boxes className="h-3 w-3" aria-hidden />
+                  {t("showcase.road.stackTitle", { defaultValue: "怎么做的" })}
+                </h3>
+                <ul className="mt-2.5 flex flex-wrap gap-1.5">
+                  {GRAPH_STACK.map((item) => (
+                    <li
+                      key={item}
+                      className="rounded-md border border-border bg-muted/40 px-2 py-0.5 font-mono text-[10px] text-foreground/80"
+                    >
+                      {item}
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-2.5 text-[10.5px] leading-relaxed text-muted-foreground">
+                  {t("showcase.road.stackNote", {
+                    defaultValue:
+                      "AST 出符号与调用边，增量索引只重算改动的文件；图存在本地 SQLite，不联网、不出机器。",
+                  })}
+                </p>
+                <p className="mt-2 text-[10.5px] leading-relaxed text-muted-foreground">
+                  <span className="text-muted-foreground/80">
+                    {t("showcase.road.ref", { defaultValue: "思路参考" })}：
+                  </span>
+                  <a
+                    href="https://github.com/DeusData/codebase-memory-mcp"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-0.5 text-primary hover:underline"
+                  >
+                    codebase-memory-mcp
+                    <ArrowUpRight className="h-2.5 w-2.5" aria-hidden />
+                  </a>
+                </p>
+              </div>
             </div>
           </div>
         </section>

@@ -1,0 +1,738 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>测试质量度量 · 界面原型</title>
+<style>
+  :root{
+    --bg:#f7f8fa; --card:#ffffff; --border:#e6e8ec; --border-strong:#d5d8de;
+    --fg:#111827; --muted:#6b7280; --faint:#9ca3af;
+    --primary:#4f46e5; --primary-weak:#eef0ff;
+    --success:#16a34a; --success-weak:#eaf7ee;
+    --danger:#dc2626; --danger-weak:#fdeeee;
+    --warning:#b45309; --warning-weak:#fdf4e3;
+    --radius:14px;
+    --shadow:0 1px 2px rgba(16,24,40,.04), 0 8px 24px -16px rgba(16,24,40,.12);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    background:var(--bg); color:var(--fg);
+    font:13px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  .num{font-variant-numeric:tabular-nums}
+
+  /* ---------- prototype chrome ---------- */
+  .proto-head{
+    display:flex;align-items:center;gap:12px;
+    padding:10px 20px;background:#fff;border-bottom:1px solid var(--border);
+    position:sticky;top:0;z-index:30;
+  }
+  .proto-head .dot{width:8px;height:8px;border-radius:99px;background:var(--primary)}
+  .proto-head b{font-size:12.5px;font-weight:600}
+  .proto-head span{font-size:11.5px;color:var(--muted)}
+  .tabs{margin-left:auto;display:flex;gap:4px;background:#f2f3f6;padding:3px;border-radius:10px}
+  .tabs button{
+    border:0;background:transparent;padding:5px 11px;border-radius:8px;cursor:pointer;
+    font:inherit;font-size:12px;color:var(--muted);
+  }
+  .tabs button[aria-selected="true"]{background:#fff;color:var(--fg);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.06)}
+
+  /* ---------- app frame ---------- */
+  .frame{display:flex;min-height:calc(100vh - 45px)}
+  .side{
+    width:196px;flex:0 0 196px;background:#fbfbfc;border-right:1px solid var(--border);
+    padding:10px 8px;display:flex;flex-direction:column;gap:2px;
+  }
+  .brand{display:flex;align-items:center;gap:8px;padding:6px 8px 12px}
+  .brand i{width:20px;height:20px;border-radius:6px;background:var(--primary);display:inline-block}
+  .brand b{font-size:12.5px}
+  .side .group{font-size:10.5px;color:var(--faint);padding:10px 10px 4px;letter-spacing:.04em}
+  .side a{
+    display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:9px;
+    color:#374151;text-decoration:none;font-size:12.5px;
+  }
+  .side a:hover{background:#f1f2f5}
+  .side a.on{background:var(--primary-weak);color:var(--primary);font-weight:600}
+  .side a .ico{width:14px;height:14px;border-radius:4px;background:currentColor;opacity:.35}
+  .side a.on .ico{opacity:.9}
+
+  .main{flex:1;min-width:0;padding:18px 22px 40px}
+  .page-head{display:flex;align-items:flex-start;gap:12px;margin-bottom:14px}
+  .page-head h1{margin:0;font-size:17px;font-weight:650;letter-spacing:-.01em}
+  .page-head p{margin:3px 0 0;color:var(--muted);font-size:12px}
+  .page-head .right{margin-left:auto;display:flex;gap:8px;align-items:center}
+
+  .card{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow)}
+  .card-h{display:flex;align-items:center;gap:8px;padding:13px 15px 0}
+  .card-h h2{margin:0;font-size:12.5px;font-weight:600}
+  .card-h .link{margin-left:auto;font-size:11.5px;color:var(--primary);text-decoration:none}
+  .card-b{padding:13px 15px 15px}
+  .muted{color:var(--muted)}
+  .tiny{font-size:11px}
+
+  .btn{
+    display:inline-flex;align-items:center;justify-content:center;gap:6px;
+    border:1px solid var(--border-strong);background:#fff;color:var(--fg);
+    padding:6px 11px;border-radius:9px;font:inherit;font-size:12px;cursor:pointer;
+  }
+  .btn:hover{background:#f9fafb}
+  .btn.primary{background:var(--primary);border-color:var(--primary);color:#fff;font-weight:600}
+  .btn.primary:hover{opacity:.92}
+  .btn.ghost{border-color:transparent;background:transparent;color:var(--muted)}
+  .btn[disabled]{opacity:.45;cursor:not-allowed}
+  .chip{
+    display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:99px;
+    font-size:11px;font-weight:500;border:1px solid transparent;white-space:nowrap;
+  }
+  .chip.p{background:var(--primary-weak);color:var(--primary);border-color:#dcdefb}
+  .chip.s{background:var(--success-weak);color:#15803d;border-color:#cfeeda}
+  .chip.d{background:var(--danger-weak);color:#b91c1c;border-color:#f6d3d3}
+  .chip.w{background:var(--warning-weak);color:#92400e;border-color:#f3e0bd}
+  .chip.n{background:#f3f4f6;color:#4b5563;border-color:#e5e7eb}
+
+  .grid-kpi{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+  .kpi{padding:12px 13px;border-radius:12px;border:1px solid var(--border);background:#fff}
+  .kpi .k{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--muted)}
+  .kpi .k i{width:6px;height:6px;border-radius:99px;background:currentColor}
+  .kpi .v{font-size:24px;font-weight:680;letter-spacing:-.02em;margin-top:6px}
+  .kpi .sub{font-size:11px;color:var(--muted);margin-top:2px}
+  .kpi.accent{border-color:#dcdefb;background:linear-gradient(180deg,#fbfbff,#fff)}
+  .delta{font-size:11px;font-weight:600}
+  .delta.up{color:var(--success)}
+  .delta.down{color:var(--danger)}
+  .delta.flat{color:var(--faint)}
+
+  .filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+  .seg{display:inline-flex;background:#f2f3f6;border-radius:9px;padding:3px}
+  .seg button{border:0;background:transparent;padding:5px 10px;border-radius:7px;font:inherit;font-size:11.5px;color:var(--muted);cursor:pointer}
+  .seg button[aria-pressed="true"]{background:#fff;color:var(--fg);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.06)}
+  .select{
+    border:1px solid var(--border-strong);background:#fff;border-radius:9px;
+    padding:5px 9px;font:inherit;font-size:11.5px;color:#374151;
+  }
+
+  table{width:100%;border-collapse:collapse;font-size:12px}
+  th{
+    text-align:left;font-weight:500;color:var(--muted);font-size:11px;
+    padding:7px 8px;border-bottom:1px solid var(--border);white-space:nowrap;
+  }
+  td{padding:8px;border-bottom:1px solid #f1f2f5;vertical-align:middle}
+  tr:last-child td{border-bottom:0}
+  tr.clickable:hover td{background:#fafafb;cursor:pointer}
+  .bar{height:5px;border-radius:99px;background:#eef0f3;overflow:hidden;min-width:56px}
+  .bar > i{display:block;height:100%;border-radius:99px}
+
+  .split{display:grid;grid-template-columns:1.55fr 1fr;gap:12px}
+  .stack{display:grid;gap:12px}
+
+  /* ---------- modal ---------- */
+  .dim{position:relative}
+  .dim::after{
+    content:"";position:absolute;inset:0;background:rgba(17,24,39,.38);
+    backdrop-filter:blur(1.5px);border-radius:0;
+  }
+  .modal{
+    position:relative;z-index:5;max-width:560px;margin:34px auto;background:#fff;
+    border-radius:16px;box-shadow:0 24px 60px -20px rgba(16,24,40,.45);overflow:hidden;
+  }
+  .modal-h{padding:16px 18px 10px;border-bottom:1px solid var(--border)}
+  .modal-h h2{margin:0;font-size:14px;font-weight:650}
+  .modal-h p{margin:4px 0 0;font-size:11.5px;color:var(--muted)}
+  .modal-b{padding:14px 18px}
+  .modal-f{padding:12px 18px 16px;border-top:1px solid var(--border);display:flex;gap:8px;justify-content:flex-end;background:#fcfcfd}
+  .radio{
+    display:flex;gap:10px;align-items:flex-start;padding:9px 10px;border:1px solid var(--border);
+    border-radius:10px;margin-bottom:7px;cursor:pointer;background:#fff;
+  }
+  .radio:hover{border-color:var(--border-strong);background:#fcfcfd}
+  .radio.on{border-color:var(--primary);background:var(--primary-weak)}
+  .radio input{margin:2px 0 0}
+  .radio b{font-size:12px;font-weight:600;display:block}
+  .radio span{font-size:11px;color:var(--muted)}
+  textarea{
+    width:100%;border:1px solid var(--border-strong);border-radius:10px;padding:9px 10px;
+    font:inherit;font-size:12px;resize:vertical;min-height:74px;color:var(--fg);
+  }
+  textarea:focus{outline:2px solid #c7c9fb;border-color:var(--primary)}
+  .quote{
+    border-left:3px solid #d8dae0;background:#fafafb;padding:8px 10px;border-radius:0 8px 8px 0;
+    font-size:11.5px;color:#374151;white-space:pre-wrap;
+  }
+  .hint-err{color:var(--danger);font-size:11px;margin-top:5px;display:flex;gap:5px;align-items:center}
+
+  /* ---------- report ---------- */
+  .doc{display:grid;grid-template-columns:1fr 190px;gap:18px}
+  .doc-body{font-size:12.5px;line-height:1.75}
+  .doc-body h3{margin:20px 0 8px;font-size:13px;font-weight:650}
+  .doc-body h3:first-child{margin-top:0}
+  .doc-body p{margin:0 0 8px;color:#374151}
+  .toc{font-size:11.5px;color:var(--muted);position:sticky;top:16px;align-self:start}
+  .toc a{display:block;padding:4px 0;color:inherit;text-decoration:none;border-left:2px solid transparent;padding-left:9px}
+  .toc a.on{color:var(--primary);border-left-color:var(--primary);font-weight:600}
+  .callout{
+    display:flex;gap:9px;padding:10px 12px;border-radius:10px;font-size:11.5px;
+    background:var(--primary-weak);border:1px solid #dcdefb;color:#3730a3;
+  }
+  .callout.warn{background:var(--warning-weak);border-color:#f3e0bd;color:#92400e}
+
+  .legend{display:flex;gap:14px;font-size:11px;color:var(--muted);margin-top:6px}
+  .legend i{width:14px;height:3px;border-radius:2px;display:inline-block;vertical-align:middle;margin-right:5px}
+
+  .report-row{display:flex;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid #f1f2f5}
+  .report-row:last-child{border-bottom:0}
+  .report-row .t{font-size:12px;font-weight:600}
+  .report-row .m{font-size:11px;color:var(--muted)}
+  .hidden{display:none !important}
+  .kbd{border:1px solid var(--border-strong);border-bottom-width:2px;border-radius:5px;padding:0 4px;font-size:10.5px;color:var(--muted)}
+  .sep{height:1px;background:var(--border);margin:12px 0}
+</style>
+</head>
+<body>
+
+<div class="proto-head">
+  <span class="dot"></span>
+  <b>质量度量 · 界面原型</b>
+  <span>数据取自批次 testcase_analysis_20261130_154404_7338ccbc（20 个测试点）</span>
+  <div class="tabs" role="tablist">
+    <button role="tab" data-tab="dash" aria-selected="true">① 工作台摘要</button>
+    <button role="tab" data-tab="insights" aria-selected="false">② 质量度量页</button>
+    <button role="tab" data-tab="modal" aria-selected="false">③ 标记误报</button>
+    <button role="tab" data-tab="report" aria-selected="false">④ 质量报告</button>
+  </div>
+</div>
+
+<div class="frame">
+  <!-- ============ sidebar ============ -->
+  <aside class="side">
+    <div class="brand"><i></i><b>Potens</b></div>
+    <a href="#"><span class="ico"></span>主页</a>
+    <a href="#" data-tab-link="dash"><span class="ico"></span>工作台</a>
+    <div class="group">测试</div>
+    <a href="#"><span class="ico"></span>用例设计</a>
+    <a href="#"><span class="ico"></span>测试点评审</a>
+    <a href="#"><span class="ico"></span>用例库</a>
+    <a href="#"><span class="ico"></span>Web 自动化</a>
+    <a href="#" class="on" data-tab-link="insights"><span class="ico"></span>质量度量</a>
+    <div class="group">知识资产</div>
+    <a href="#"><span class="ico"></span>文档研读</a>
+    <a href="#"><span class="ico"></span>知识 Wiki</a>
+    <a href="#"><span class="ico"></span>资源中心</a>
+  </aside>
+
+  <main class="main">
+
+    <!-- ================= 1. DASHBOARD ================= -->
+    <section id="view-dash">
+      <div class="page-head">
+        <div>
+          <h1>工作台</h1>
+          <p>测试资产、评审队列与运行中任务一览</p>
+        </div>
+        <div class="right">
+          <button class="btn">新建分析</button>
+          <button class="btn primary">生成用例</button>
+        </div>
+      </div>
+
+      <div class="grid-kpi" style="margin-bottom:12px">
+        <div class="kpi"><div class="k">用例总数</div><div class="v num">128</div><div class="sub">本季 +36</div></div>
+        <div class="kpi"><div class="k">待评审</div><div class="v num">0</div><div class="sub">最近批次已全部评审</div></div>
+        <div class="kpi"><div class="k">运行中任务</div><div class="v num">1</div><div class="sub">用例生成 · 12s</div></div>
+        <div class="kpi"><div class="k">知识空间</div><div class="v num">4</div><div class="sub">2 个本周有更新</div></div>
+      </div>
+
+      <!-- NEW: quality strip -->
+      <section class="card" style="margin-bottom:12px;border-color:#dcdefb">
+        <div class="card-h">
+          <h2>质量概览 · 最近批次</h2>
+          <span class="chip n">testcase_analysis_2026113…7338ccbc</span>
+          <a class="link" href="#" data-goto="insights">查看完整报告 →</a>
+        </div>
+        <div class="card-b">
+          <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) 190px;gap:14px;align-items:center">
+            <div>
+              <div class="k tiny muted" style="display:flex;gap:6px;align-items:center">
+                <i style="width:6px;height:6px;border-radius:99px;background:var(--primary);display:inline-block"></i>采纳率
+              </div>
+              <div style="display:flex;align-items:baseline;gap:7px;margin-top:2px">
+                <span class="num" style="font-size:22px;font-weight:680">80.0%</span>
+                <span class="delta up">+2.5pt</span>
+              </div>
+              <div class="tiny muted num">16 / 20 通过</div>
+            </div>
+            <div>
+              <div class="k tiny muted" style="display:flex;gap:6px;align-items:center">
+                <i style="width:6px;height:6px;border-radius:99px;background:var(--success);display:inline-block"></i>检出率
+              </div>
+              <div style="display:flex;align-items:baseline;gap:7px;margin-top:2px">
+                <span class="num" style="font-size:22px;font-weight:680">95.0%</span>
+                <span class="delta up">+1.0pt</span>
+              </div>
+              <div class="tiny muted num">19 / 20 引用可定位</div>
+            </div>
+            <div>
+              <div class="k tiny muted" style="display:flex;gap:6px;align-items:center">
+                <i style="width:6px;height:6px;border-radius:99px;background:var(--danger);display:inline-block"></i>误报率
+              </div>
+              <div style="display:flex;align-items:baseline;gap:7px;margin-top:2px">
+                <span class="num" style="font-size:22px;font-weight:680">5.0%</span>
+                <span class="delta up">-1.0pt</span>
+              </div>
+              <div class="tiny muted num">1 / 20 人工标记</div>
+            </div>
+            <div>
+              <svg viewBox="0 0 190 54" width="190" height="54" role="img" aria-label="近六批采纳率趋势">
+                <polyline points="4,42 40,38 76,32 112,28 148,22 184,18"
+                  fill="none" stroke="#4f46e5" stroke-width="2" stroke-linecap="round"/>
+                <polygon points="4,42 40,38 76,32 112,28 148,22 184,18 184,54 4,54" fill="#4f46e5" opacity=".07"/>
+                <circle cx="184" cy="18" r="3" fill="#4f46e5"/>
+                <text x="118" y="12" font-size="8.5" fill="#6b7280">近 6 批</text>
+              </svg>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <div class="split">
+        <section class="card">
+          <div class="card-h"><h2>评审进度</h2><a class="link" href="#">查看评审结果 →</a></div>
+          <div class="card-b">
+            <p class="tiny muted" style="margin:0 0 8px">对本项目的功能全面测试，20 点（待评审）</p>
+            <div class="bar" style="height:9px"><i style="width:100%;background:var(--primary)"></i></div>
+            <p class="tiny muted num" style="margin:8px 0 0">20 / 20 已评审（100%）</p>
+          </div>
+        </section>
+        <section class="card">
+          <div class="card-h"><h2>运行中</h2><a class="link" href="#">任务中心 →</a></div>
+          <div class="card-b">
+            <div style="display:flex;align-items:center;gap:8px">
+              <span class="chip p">生成中</span>
+              <span style="font-size:12px">用例生成 · 拿货入库</span>
+              <span class="tiny muted num" style="margin-left:auto">12 / 20 · 34s</span>
+            </div>
+            <div class="bar" style="margin-top:9px;height:6px"><i style="width:60%;background:var(--primary)"></i></div>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <!-- ================= 2. INSIGHTS ================= -->
+    <section id="view-insights" class="hidden">
+      <div class="page-head">
+        <div>
+          <h1>质量度量</h1>
+          <p>AI 生成的采纳率、检出率与误报率 —— 按批次、场景与时间下钻</p>
+        </div>
+        <div class="right">
+          <button class="btn">导出 CSV</button>
+          <button class="btn primary">生成质量报告</button>
+        </div>
+      </div>
+
+      <div class="filters">
+        <div class="seg" role="group" aria-label="时间范围">
+          <button aria-pressed="false">近 7 天</button>
+          <button aria-pressed="true">近 30 天</button>
+          <button aria-pressed="false">本季</button>
+        </div>
+        <select class="select"><option>全部批次（6）</option><option>testcase_analysis_2026113…7338ccbc</option></select>
+        <div class="seg" role="group" aria-label="维度">
+          <button aria-pressed="true">测试点</button>
+          <button aria-pressed="false">用例</button>
+        </div>
+        <span class="tiny muted" style="margin-left:auto">样本 N = 96 点 · 更新于 16:02</span>
+      </div>
+
+      <div class="grid-kpi" style="margin-bottom:12px">
+        <div class="kpi accent">
+          <div class="k"><i style="color:var(--primary)"></i>采纳率</div>
+          <div class="v num">82.5%</div>
+          <div class="sub num">79 / 96 · <span class="delta up">+4.2pt</span> 较上期</div>
+        </div>
+        <div class="kpi">
+          <div class="k"><i style="color:var(--success)"></i>检出率</div>
+          <div class="v num">91.7%</div>
+          <div class="sub num">88 / 96 · <span class="delta up">+2.8pt</span> 较上期</div>
+        </div>
+        <div class="kpi">
+          <div class="k"><i style="color:var(--danger)"></i>误报率</div>
+          <div class="v num">4.2%</div>
+          <div class="sub num">4 / 96 · <span class="delta up">-1.1pt</span> 较上期</div>
+        </div>
+        <div class="kpi">
+          <div class="k"><i style="color:var(--faint)"></i>待审率</div>
+          <div class="v num">6.3%</div>
+          <div class="sub num">6 / 96 · 三率尚未收敛</div>
+        </div>
+      </div>
+
+      <section class="card" style="margin-bottom:12px">
+        <div class="card-h">
+          <h2>三率趋势（按批次）</h2>
+          <span class="chip n">N &lt; 10 的批次不纳入</span>
+          <a class="link" href="#">按周聚合 →</a>
+        </div>
+        <div class="card-b">
+          <svg viewBox="0 0 900 190" width="100%" height="190" role="img" aria-label="采纳率、检出率、误报率随批次变化">
+            <!-- grid -->
+            <g stroke="#eef0f3" stroke-width="1">
+              <line x1="46" y1="24" x2="880" y2="24"/><line x1="46" y1="70" x2="880" y2="70"/>
+              <line x1="46" y1="116" x2="880" y2="116"/><line x1="46" y1="162" x2="880" y2="162"/>
+            </g>
+            <g fill="#9ca3af" font-size="9.5">
+              <text x="8" y="28">100%</text><text x="12" y="74">75%</text>
+              <text x="12" y="120">50%</text><text x="14" y="166">25%</text>
+            </g>
+            <!-- adoption -->
+            <polyline fill="none" stroke="#4f46e5" stroke-width="2.2" stroke-linejoin="round"
+              points="70,96 222,88 374,78 526,68 678,62 830,54"/>
+            <!-- detection -->
+            <polyline fill="none" stroke="#16a34a" stroke-width="2.2" stroke-linejoin="round"
+              points="70,60 222,54 374,50 526,42 678,38 830,34"/>
+            <!-- false positive -->
+            <polyline fill="none" stroke="#dc2626" stroke-width="2.2" stroke-linejoin="round"
+              points="70,140 222,146 374,150 526,156 678,158 830,160"/>
+            <!-- points -->
+            <g fill="#4f46e5">
+              <circle cx="70" cy="96" r="3"/><circle cx="222" cy="88" r="3"/><circle cx="374" cy="78" r="3"/>
+              <circle cx="526" cy="68" r="3"/><circle cx="678" cy="62" r="3"/><circle cx="830" cy="54" r="4"/>
+            </g>
+            <g fill="#16a34a">
+              <circle cx="70" cy="60" r="3"/><circle cx="222" cy="54" r="3"/><circle cx="374" cy="50" r="3"/>
+              <circle cx="526" cy="42" r="3"/><circle cx="678" cy="38" r="3"/><circle cx="830" cy="34" r="4"/>
+            </g>
+            <g fill="#dc2626">
+              <circle cx="70" cy="140" r="3"/><circle cx="222" cy="146" r="3"/><circle cx="374" cy="150" r="3"/>
+              <circle cx="526" cy="156" r="3"/><circle cx="678" cy="158" r="3"/><circle cx="830" cy="160" r="4"/>
+            </g>
+            <g fill="#9ca3af" font-size="9.5">
+              <text x="52" y="184">11-12</text><text x="204" y="184">11-16</text><text x="356" y="184">11-21</text>
+              <text x="508" y="184">11-25</text><text x="660" y="184">11-28</text><text x="812" y="184">11-30</text>
+            </g>
+            <!-- last value labels, in the right margin -->
+            <g font-size="10" font-weight="600">
+              <text x="840" y="34" fill="#16a34a">91.7%</text>
+              <text x="840" y="57" fill="#4f46e5">82.5%</text>
+              <text x="844" y="163" fill="#dc2626">4.2%</text>
+            </g>
+          </svg>
+          <div class="legend">
+            <span><i style="background:#4f46e5"></i>采纳率</span>
+            <span><i style="background:#16a34a"></i>检出率</span>
+            <span><i style="background:#dc2626"></i>误报率</span>
+          </div>
+        </div>
+      </section>
+
+      <div class="split">
+        <section class="card">
+          <div class="card-h"><h2>按场景</h2><span class="tiny muted">点击行下钻到测试点列表</span></div>
+          <div class="card-b" style="padding-top:6px">
+            <table>
+              <thead>
+                <tr><th>场景</th><th class="num">点数</th><th>采纳率</th><th>检出率</th><th>误报率</th><th class="num">待审</th></tr>
+              </thead>
+              <tbody>
+                <tr class="clickable">
+                  <td>拿货入库 · 逐件建档与账目联动</td><td class="num">5</td>
+                  <td><div style="display:flex;align-items:center;gap:7px"><div class="bar"><i style="width:80%;background:var(--primary)"></i></div><span class="num tiny">80%</span></div></td>
+                  <td><div style="display:flex;align-items:center;gap:7px"><div class="bar"><i style="width:100%;background:var(--success)"></i></div><span class="num tiny">100%</span></div></td>
+                  <td><div style="display:flex;align-items:center;gap:7px"><div class="bar"><i style="width:0%;background:var(--danger)"></i></div><span class="num tiny">0%</span></div></td>
+                  <td class="num">0</td>
+                </tr>
+                <tr class="clickable">
+                  <td>试衣间轻登记 · 借出、归还与转成交</td><td class="num">4</td>
+                  <td><div style="display:flex;align-items:center;gap:7px"><div class="bar"><i style="width:100%;background:var(--primary)"></i></div><span class="num tiny">100%</span></div></td>
+                  <td><div style="display:flex;align-items:center;gap:7px"><div class="bar"><i style="width:100%;background:var(--success)"></i></div><span class="num tiny">100%</span></div></td>
+                  <td><div style="display:flex;align-items:center;gap:7px"><div class="bar"><i style="width:0%;background:var(--danger)"></i></div><span class="num tiny">0%</span></div></td>
+                  <td class="num">0</td>
+                </tr>
+                <tr class="clickable">
+                  <td>双签出库 · 待签单转正式销售</td><td class="num">4</td>
+                  <td><div style="display:flex;align-items:center;gap:7px"><div class="bar"><i style="width:75%;background:var(--primary)"></i></div><span class="num tiny">75%</span></div></td>
+                  <td><div style="display:flex;align-items:center;gap:7px"><div class="bar"><i style="width:100%;background:var(--success)"></i></div><span class="num tiny">100%</span></div></td>
+                  <td><div style="display:flex;align-items:center;gap:7px"><div class="bar"><i style="width:0%;background:var(--danger)"></i></div><span class="num tiny">0%</span></div></td>
+                  <td class="num">0</td>
+                </tr>
+                <tr class="clickable">
+                  <td>跨人借调与还货冲销闭环</td><td class="num">4</td>
+                  <td><div style="display:flex;align-items:center;gap:7px"><div class="bar"><i style="width:75%;background:var(--primary)"></i></div><span class="num tiny">75%</span></div></td>
+                  <td><div style="display:flex;align-items:center;gap:7px"><div class="bar"><i style="width:75%;background:var(--success)"></i></div><span class="num tiny">75%</span></div></td>
+                  <td><div style="display:flex;align-items:center;gap:7px"><div class="bar"><i style="width:25%;background:var(--danger)"></i></div><span class="num tiny">25%</span></div></td>
+                  <td class="num">0</td>
+                </tr>
+                <tr class="clickable">
+                  <td>跨场景 / 整体</td><td class="num">3</td>
+                  <td><div style="display:flex;align-items:center;gap:7px"><div class="bar"><i style="width:67%;background:var(--primary)"></i></div><span class="num tiny">67%</span></div></td>
+                  <td><div style="display:flex;align-items:center;gap:7px"><div class="bar"><i style="width:100%;background:var(--success)"></i></div><span class="num tiny">100%</span></div></td>
+                  <td><div style="display:flex;align-items:center;gap:7px"><div class="bar"><i style="width:0%;background:var(--danger)"></i></div><span class="num tiny">0%</span></div></td>
+                  <td class="num">0</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <div class="stack">
+          <section class="card">
+            <div class="card-h"><h2>误报原因</h2><span class="tiny muted">近 30 天 · 10 条</span></div>
+            <div class="card-b">
+              <div style="display:grid;gap:9px">
+                <div>
+                  <div style="display:flex;justify-content:space-between;font-size:11.5px"><span>需求未定义该场景</span><span class="num muted">4 · 40%</span></div>
+                  <div class="bar" style="margin-top:4px"><i style="width:100%;background:var(--danger)"></i></div>
+                </div>
+                <div>
+                  <div style="display:flex;justify-content:space-between;font-size:11.5px"><span>与已有点重复</span><span class="num muted">3 · 30%</span></div>
+                  <div class="bar" style="margin-top:4px"><i style="width:75%;background:#f87171"></i></div>
+                </div>
+                <div>
+                  <div style="display:flex;justify-content:space-between;font-size:11.5px"><span>超出本期范围</span><span class="num muted">2 · 20%</span></div>
+                  <div class="bar" style="margin-top:4px"><i style="width:50%;background:#fca5a5"></i></div>
+                </div>
+                <div>
+                  <div style="display:flex;justify-content:space-between;font-size:11.5px"><span>引用与需求不符</span><span class="num muted">1 · 10%</span></div>
+                  <div class="bar" style="margin-top:4px"><i style="width:25%;background:#fecaca"></i></div>
+                </div>
+              </div>
+              <div class="sep"></div>
+              <p class="tiny muted" style="margin:0">最大项「需求未定义」占 40%：说明提示词需要补一条「不得臆造异常路径」的约束。</p>
+            </div>
+          </section>
+
+          <section class="card">
+            <div class="card-h"><h2>最近报告</h2><a class="link" href="#" data-goto="report">全部 →</a></div>
+            <div class="card-b" style="padding-top:4px">
+              <div class="report-row">
+                <div style="min-width:0">
+                  <div class="t truncate">质量报告 · 11-30 15:44</div>
+                  <div class="m num">采纳 80% · 检出 95% · 误报 5%</div>
+                </div>
+                <button class="btn ghost" style="margin-left:auto" data-goto="report">查看</button>
+              </div>
+              <div class="report-row">
+                <div style="min-width:0">
+                  <div class="t truncate">质量报告 · 11-28 10:12</div>
+                  <div class="m num">采纳 78% · 检出 94% · 误报 6%</div>
+                </div>
+                <button class="btn ghost" style="margin-left:auto" data-goto="report">查看</button>
+              </div>
+              <div class="report-row">
+                <div style="min-width:0">
+                  <div class="t truncate">质量报告 · 11-25 18:03</div>
+                  <div class="m num">采纳 75% · 检出 93% · 误报 7%</div>
+                </div>
+                <button class="btn ghost" style="margin-left:auto" data-goto="report">查看</button>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 3. MODAL ================= -->
+    <section id="view-modal" class="hidden">
+      <div class="page-head">
+        <div>
+          <h1>测试点评审</h1>
+          <p>共 20 点 · 待审 1 · 需关注 0</p>
+        </div>
+      </div>
+
+      <div class="dim" style="min-height:640px;border-radius:12px;overflow:hidden">
+        <div class="modal">
+          <div class="modal-h">
+            <h2>标记为误报</h2>
+            <p>误报不计入采纳，并会进入质量报告。请选择原因 —— 这决定后续提示词怎么改。</p>
+          </div>
+          <div class="modal-b">
+            <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px">
+              <span class="chip p">P0</span><span class="chip n">接口</span><span class="chip n">错误推测</span>
+              <span class="chip d">引用未命中</span>
+            </div>
+            <p style="margin:0 0 8px;font-size:12.5px;font-weight:600">
+              验证入库时货主合伙人不在合伙人名册中，写入被拒且不产生权属指向不存在合伙人的孤儿库存记录
+            </p>
+            <details style="margin-bottom:12px">
+              <summary class="tiny muted" style="cursor:pointer">查看该点引用的需求原文</summary>
+              <div class="quote" style="margin-top:7px">「入库时校验货主合伙人必须在合伙人名册中；校验失败返回 422，不写入库存记录。」</div>
+            </details>
+
+            <div class="radio on">
+              <input type="radio" name="kind" checked />
+              <div><b>误报 · 需求里没有这条</b><span>AI 臆造了不存在的规则或异常路径</span></div>
+            </div>
+            <div class="radio">
+              <input type="radio" name="kind" />
+              <div><b>重复 · 与已有点等价</b><span>语义重复，合并后不影响覆盖</span></div>
+            </div>
+            <div class="radio">
+              <input type="radio" name="kind" />
+              <div><b>超出范围 · 非本期</b><span>需求确实存在，但不属于本次迭代</span></div>
+            </div>
+            <div class="radio">
+              <input type="radio" name="kind" />
+              <div><b>引用错误 · 原文对不上</b><span>引用片段与结论无关或张冠李戴</span></div>
+            </div>
+            <div class="radio">
+              <input type="radio" name="kind" />
+              <div><b>其他</b><span>需在下方说明</span></div>
+            </div>
+
+            <div style="margin-top:12px">
+              <label for="reason" style="font-size:11.5px;font-weight:600;display:block;margin-bottom:5px">
+                原因说明 <span style="color:var(--danger)">*</span>
+              </label>
+              <textarea id="reason" placeholder="例：需求文档只描述了正常路径，未定义异常码；该测试点凭空要求 409 状态码。"></textarea>
+              <div class="hint-err hidden" id="reasonErr">
+                ⚠ 标记误报必须填写原因，否则无法计入统计
+              </div>
+              <p class="tiny muted" style="margin:6px 0 0">
+                该说明会写入质量报告的「误报清单」，并在测试资产中长期保留。
+              </p>
+            </div>
+          </div>
+          <div class="modal-f">
+            <button class="btn">取消</button>
+            <button class="btn" style="color:var(--danger);border-color:#f6d3d3" id="submitFp">确认误报（1 点）</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 4. REPORT ================= -->
+    <section id="view-report" class="hidden">
+      <div class="page-head">
+        <div>
+          <h1>质量报告</h1>
+          <p>批次 testcase_analysis_20261130_154404_7338ccbc · 生成于 2026-11-30 16:02 · 已存入测试资产</p>
+        </div>
+        <div class="right">
+          <button class="btn">复制摘要</button>
+          <button class="btn">下载 .md</button>
+          <button class="btn primary">重新生成</button>
+        </div>
+      </div>
+
+      <div class="card" style="padding:18px 20px">
+        <div class="doc">
+          <div class="doc-body">
+            <h3 id="s1">概览</h3>
+            <div style="display:flex;gap:10px;margin:2px 0 12px">
+              <span class="chip p">采纳率 80.0%（16/20）</span>
+              <span class="chip s">检出率 95.0%（19/20）</span>
+              <span class="chip d">误报率 5.0%（1/20）</span>
+              <span class="chip n">待审 0 · 三率已收敛</span>
+            </div>
+            <table>
+              <thead><tr><th>指标</th><th>数值</th><th>说明</th></tr></thead>
+              <tbody>
+                <tr><td>测试点总数</td><td class="num">20</td><td class="muted">跨场景 3 / 场景 17-20 共 17</td></tr>
+                <tr><td>采纳率</td><td class="num">80.0%</td><td class="muted">人工通过 16 条</td></tr>
+                <tr><td>检出率</td><td class="num">95.0%</td><td class="muted">引用可在原文定位 19 条</td></tr>
+                <tr><td>误报率</td><td class="num">5.0%</td><td class="muted">人工标记并说明 1 条</td></tr>
+                <tr><td>生成用例</td><td class="num">34</td><td class="muted">来自 16 条已采纳测试点</td></tr>
+              </tbody>
+            </table>
+
+            <h3 id="s2">按场景</h3>
+            <table>
+              <thead><tr><th>场景</th><th class="num">点数</th><th class="num">采纳率</th><th class="num">检出率</th><th class="num">误报率</th></tr></thead>
+              <tbody>
+                <tr><td>拿货入库 · 逐件建档与账目联动</td><td class="num">5</td><td class="num">80%</td><td class="num">100%</td><td class="num">0%</td></tr>
+                <tr><td>试衣间轻登记 · 借出、归还与转成交</td><td class="num">4</td><td class="num">100%</td><td class="num">100%</td><td class="num">0%</td></tr>
+                <tr><td>双签出库 · 待签单转正式销售</td><td class="num">4</td><td class="num">75%</td><td class="num">100%</td><td class="num">0%</td></tr>
+                <tr><td>跨人借调与还货冲销闭环</td><td class="num">4</td><td class="num">75%</td><td class="num">75%</td><td class="num">25%</td></tr>
+                <tr><td>跨场景 / 整体</td><td class="num">3</td><td class="num">67%</td><td class="num">100%</td><td class="num">0%</td></tr>
+              </tbody>
+            </table>
+
+            <h3 id="s3">误报清单（1）</h3>
+            <div class="callout warn" style="margin-bottom:10px">
+              本批唯一误报出现在「跨人借调」—— 该场景需求文本最简略，建议补充异常路径描述后重跑。
+            </div>
+            <div style="border:1px solid var(--border);border-radius:10px;padding:11px 12px">
+              <div style="display:flex;gap:8px;align-items:center;margin-bottom:6px">
+                <span class="chip d">误报</span><span class="chip n">引用未命中</span>
+                <span class="tiny muted num" style="margin-left:auto">admin · 11-30 16:05</span>
+              </div>
+              <p style="margin:0 0 6px;font-size:12.5px;font-weight:600">验证入库时货主合伙人不在合伙人名册中，写入被拒且不产生孤儿库存记录</p>
+              <p class="tiny" style="margin:0 0 6px"><b>原因：</b>需求文档只描述了正常路径，未定义异常码；该点凭空要求 409 状态码。</p>
+              <div class="quote tiny">引用片段：「入库时校验货主合伙人必须在合伙人名册中；校验失败返回 422。」→ 与结论矛盾</div>
+            </div>
+
+            <h3 id="s4">未采纳清单（3）</h3>
+            <table>
+              <thead><tr><th>测试点</th><th>类型</th><th>原因</th><th>标记人</th></tr></thead>
+              <tbody>
+                <tr><td>验证出库单双签时…</td><td><span class="chip n">超范围</span></td><td class="muted">二期需求，本期不做</td><td class="num muted">admin</td></tr>
+                <tr><td>验证库存流水按日切分…</td><td><span class="chip n">重复</span></td><td class="muted">与 17-3 等价，已合并</td><td class="num muted">admin</td></tr>
+                <tr><td>验证盘点差异自动调整…</td><td><span class="chip d">误报</span></td><td class="muted">需求未定义该场景</td><td class="num muted">admin</td></tr>
+              </tbody>
+            </table>
+
+            <h3 id="s5">引用缺失清单（1）</h3>
+            <p style="margin:0"><span class="chip w">partial</span> 「验证试衣借出后库存件数不变…」—— 引用片段 2/3 命中，缺口在「件数不变」的断言来源。</p>
+          </div>
+
+          <nav class="toc">
+            <a href="#s1" class="on">概览</a>
+            <a href="#s2">按场景</a>
+            <a href="#s3">误报清单（1）</a>
+            <a href="#s4">未采纳清单（3）</a>
+            <a href="#s5">引用缺失（1）</a>
+            <div class="sep"></div>
+            <div class="tiny muted" style="padding-left:9px;line-height:1.7">
+              资产位置<br>
+              <span class="num">data/user/testcase/<br>reports/…7338ccbc.md</span>
+            </div>
+          </nav>
+        </div>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<script>
+  const views = ["dash", "insights", "modal", "report"];
+  function show(name){
+    views.forEach(v => {
+      document.getElementById("view-" + v).classList.toggle("hidden", v !== name);
+    });
+    document.querySelectorAll('.tabs button').forEach(b => {
+      b.setAttribute("aria-selected", String(b.dataset.tab === name));
+    });
+    document.querySelectorAll('.side a[data-tab-link]').forEach(a => {
+      a.classList.toggle("on", a.dataset.tabLink === name);
+    });
+    window.scrollTo({ top: 0 });
+  }
+  document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => show(b.dataset.tab));
+  document.querySelectorAll('[data-goto]').forEach(el => el.onclick = (e) => { e.preventDefault(); show(el.dataset.goto); });
+
+  document.querySelectorAll('.radio').forEach(r => r.onclick = () => {
+    document.querySelectorAll('.radio').forEach(x => x.classList.remove('on'));
+    r.classList.add('on');
+    r.querySelector('input').checked = true;
+  });
+
+  const reason = document.getElementById('reason');
+  const err = document.getElementById('reasonErr');
+  document.getElementById('submitFp').onclick = () => {
+    if (!reason.value.trim()) {
+      err.classList.remove('hidden');
+      reason.focus();
+      reason.style.borderColor = 'var(--danger)';
+      return;
+    }
+    err.classList.add('hidden');
+    reason.style.borderColor = '';
+    alert('已标记误报并写入原因，批次误报率将刷新为 10.0%（2/20）。');
+  };
+</script>
+</body>
+</html>
