@@ -290,3 +290,7 @@ dmypy.json
 # Personal analysis / discussion notes and plans kept next to the code
 /docs_db/
 /用例智能体-MLflow测评方案.html
+
+# Vendored BrowserSkill CLI tarball: the image build installs it from here
+# because GitHub downloads are flaky from some hosts (see Dockerfile).
+!ops/bsk/*.tar.gz
