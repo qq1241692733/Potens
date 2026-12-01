@@ -19,6 +19,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { Button, Skeleton, cn } from "@/shared/ui";
 import {
+  getQuality,
   listAnalysisBatches,
   listTestcaseTasks,
   testcaseStats,
@@ -33,6 +34,7 @@ import {
 } from "@/lib/testcase-types";
 import { taskHref } from "@/components/testcase/TestcaseTaskIndicator";
 import { ErrorNotice } from "@/components/common/ErrorNotice";
+import { QualityStrip } from "./QualityStrip";
 
 const REFRESH_MS = 30_000;
 
@@ -67,6 +69,12 @@ export default function DashboardPage() {
     queryFn: listWikiSpaces,
     refetchInterval: REFRESH_MS,
   });
+  // Same payload the /insights page reads — one definition of each rate.
+  const qualityQuery = useQuery({
+    queryKey: ["testcase", "quality", "latest"],
+    queryFn: () => getQuality({ trend_limit: 2 }),
+    refetchInterval: REFRESH_MS,
+  });
 
   const stats = statsQuery.data ?? null;
   const batches = batchesQuery.data ?? [];
@@ -84,7 +92,8 @@ export default function DashboardPage() {
     void batchesQuery.refetch();
     void tasksQuery.refetch();
     void spacesQuery.refetch();
-  }, [statsQuery, batchesQuery, tasksQuery, spacesQuery]);
+    void qualityQuery.refetch();
+  }, [statsQuery, batchesQuery, tasksQuery, spacesQuery, qualityQuery]);
 
   const reviewBatch =
     batches.find((b) => b.status === "points_ready") ?? batches[0] ?? null;
@@ -204,6 +213,9 @@ export default function DashboardPage() {
           loading={loading}
         />
       </div>
+
+      {/* Quality strip: the "can I trust it" line, between volume and work */}
+      <QualityStrip quality={qualityQuery.data ?? null} loading={qualityQuery.isPending} />
 
       <div className="grid gap-4 lg:grid-cols-2">
         {/* Review progress */}

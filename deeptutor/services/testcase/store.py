@@ -39,7 +39,7 @@ from deeptutor.services.path_service import get_path_service
 
 logger = logging.getLogger(__name__)
 
-_SCHEMA_VERSION = 5
+_SCHEMA_VERSION = 6
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS test_cases (
@@ -180,6 +180,48 @@ _V2_BATCH_COLUMNS = (
 
 _VALID_STATUS = ("draft", "adopted", "archived")
 
+# Rejection taxonomy. ``false_positive`` is the only kind that feeds the
+# false-positive rate; the others are legitimate rejections (duplicate,
+# out of scope, bad quote) and only feed the rejection rate.
+VALID_REVIEW_KINDS = (
+    "false_positive",
+    "duplicate",
+    "out_of_scope",
+    "wrong_quote",
+    "other",
+)
+
+# v6 — quality metrics (adoption / detection / false positive) + reports.
+# ``review_kind`` is what makes "rejected" and "false positive" different
+# facts: a rejection may be a duplicate or out of scope and is still a
+# correctly extracted point.
+_SCHEMA_V6_TABLES = """
+CREATE TABLE IF NOT EXISTS testcase_reports (
+    id           TEXT PRIMARY KEY,
+    batch_id     TEXT NOT NULL,
+    kind         TEXT NOT NULL DEFAULT 'quality',
+    title        TEXT NOT NULL DEFAULT '',
+    summary_json TEXT NOT NULL DEFAULT '{}',
+    body_md      TEXT NOT NULL DEFAULT '',
+    created_at   REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_reports_batch ON testcase_reports(batch_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_points_batch_scenario ON test_points(batch_id, scenario_id);
+"""
+
+_V6_POINT_COLUMNS = (
+    ("review_kind", "ALTER TABLE test_points ADD COLUMN review_kind TEXT NOT NULL DEFAULT ''"),
+    ("reviewed_by", "ALTER TABLE test_points ADD COLUMN reviewed_by TEXT NOT NULL DEFAULT ''"),
+    ("reviewed_at", "ALTER TABLE test_points ADD COLUMN reviewed_at REAL"),
+)
+_V6_CASE_COLUMNS = (
+    ("adoption_status", "ALTER TABLE test_cases ADD COLUMN adoption_status TEXT NOT NULL DEFAULT 'pending'"),
+    ("adoption_kind", "ALTER TABLE test_cases ADD COLUMN adoption_kind TEXT NOT NULL DEFAULT ''"),
+    ("adoption_reason", "ALTER TABLE test_cases ADD COLUMN adoption_reason TEXT NOT NULL DEFAULT ''"),
+    ("reviewed_at", "ALTER TABLE test_cases ADD COLUMN reviewed_at REAL"),
+)
+
+
 
 def _table_columns(conn: sqlite3.Connection, table: str) -> set[str]:
     return {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
@@ -231,6 +273,22 @@ def _migrate(conn: sqlite3.Connection) -> None:
                 conn.execute(
                     "ALTER TABLE testcase_analysis_batches ADD COLUMN finish_text TEXT NOT NULL DEFAULT ''"
                 )
+    if version < 6:
+        conn.executescript(_SCHEMA_V6_TABLES)
+        for table, columns in (
+            ("test_points", _V6_POINT_COLUMNS),
+            ("test_cases", _V6_CASE_COLUMNS),
+        ):
+            existing = _table_columns(conn, table)
+            for name, ddl in columns:
+                if name not in existing:
+                    conn.execute(ddl)
+        # A case that is already ``adopted`` predates the adoption column;
+        # backfill so historical batches do not read as 0% adoption.
+        conn.execute(
+            "UPDATE test_cases SET adoption_status = 'adopted' "
+            "WHERE status = 'adopted' AND adoption_status = 'pending'"
+        )
     if version != _SCHEMA_VERSION:
         conn.execute(f"PRAGMA user_version = {_SCHEMA_VERSION}")
     conn.commit()
@@ -454,6 +512,15 @@ class TestCaseStore:
                 f"UPDATE test_cases SET status = ?, updated_at = ? WHERE id IN ({placeholders})",
                 [status, time.time(), *ids],
             )
+            if status == "adopted":
+                # The library's publish action *is* adoption; mirror it so the
+                # metrics page does not report an adopted case as pending.
+                self._conn.execute(
+                    f"UPDATE test_cases SET adoption_status = 'adopted', "
+                    f"adoption_kind = '', adoption_reason = '', reviewed_at = ? "
+                    f"WHERE id IN ({placeholders})",
+                    [time.time(), *ids],
+                )
             self._conn.commit()
         return cursor.rowcount
 
@@ -575,6 +642,25 @@ class TestCaseStore:
             )
             self._conn.commit()
 
+    def get_batch(self, batch_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM testcase_batches WHERE id = ?", (batch_id,)
+            ).fetchone()
+        if row is None:
+            return None
+        return {
+            "id": row["id"],
+            "objective": row["objective"],
+            "requested": int(row["requested"]),
+            "completed": int(row["completed"]),
+            "analysis_batch_id": row["analysis_batch_id"]
+            if "analysis_batch_id" in row.keys()
+            else "",
+            "mode": row["mode"] if "mode" in row.keys() else "direct",
+            "created_at": float(row["created_at"]),
+        }
+
     def list_batches(self, *, limit: int = 20) -> list[dict[str, Any]]:
         with self._lock:
             rows = self._conn.execute(
@@ -684,6 +770,13 @@ class TestCaseStore:
             "source": row["source"],
             "source_ref": row["source_ref"],
             "status": row["status"],
+            "adoption_status": (
+                row["adoption_status"] if "adoption_status" in keys else "pending"
+            ),
+            "adoption_kind": row["adoption_kind"] if "adoption_kind" in keys else "",
+            "adoption_reason": (
+                row["adoption_reason"] if "adoption_reason" in keys else ""
+            ),
             "batch_id": row["batch_id"],
             "created_at": float(row["created_at"]),
             "updated_at": float(row["updated_at"]),
@@ -873,6 +966,183 @@ class TestCaseStore:
             "needs_attention_count": int(attention),
         }
 
+    # ------------------------------------------------------------------
+    # Quality metrics + reports
+    # ------------------------------------------------------------------
+    def quality_metrics(self, batch_id: str, *, trend_limit: int = 12) -> dict[str, Any]:
+        """One batch's adoption / detection / false-positive picture.
+
+        Aggregated in SQL (see :mod:`deeptutor.services.testcase.metrics`) so
+        the page, the dashboard strip and the report all read the same
+        numbers instead of each recomputing a rate from raw rows.
+        """
+        from deeptutor.services.testcase import metrics
+
+        with self._lock:
+            batch_row = self._conn.execute(
+                "SELECT id, objective, status, created_at, source_kinds "
+                "FROM testcase_analysis_batches WHERE id = ?",
+                (batch_id,),
+            ).fetchone()
+            data = metrics.collect(self._conn, batch_id, trend_limit=trend_limit)
+        data["batch"] = (
+            {
+                "id": batch_row["id"],
+                "objective": batch_row["objective"],
+                "status": batch_row["status"],
+                "created_at": float(batch_row["created_at"]),
+                "source_kinds": json.loads(batch_row["source_kinds"] or "[]"),
+            }
+            if batch_row
+            else None
+        )
+        return data
+
+    def build_quality_report(
+        self, batch_id: str, *, generated_at: float | None = None
+    ) -> dict[str, Any]:
+        """Render + persist the Markdown quality report for one batch.
+
+        Idempotent by construction: the row id is derived from the batch, so
+        regenerating overwrites the previous report (and its file) instead of
+        piling up duplicates. Failures here must never break the caller — the
+        API converts them to a soft error, the task runner only logs.
+        """
+        from deeptutor.services.testcase import metrics
+
+        stamp = float(generated_at or time.time())
+        with self._lock:
+            batch_row = self._conn.execute(
+                "SELECT id, objective, created_at FROM testcase_analysis_batches "
+                "WHERE id = ?",
+                (batch_id,),
+            ).fetchone()
+            batch = {
+                "objective": batch_row["objective"] if batch_row else "",
+                "created_at": float(batch_row["created_at"]) if batch_row else None,
+            }
+            data = metrics.collect(self._conn, batch_id)
+            lists = metrics.report_lists(self._conn, batch_id)
+
+        report_id = f"quality:{batch_id}"
+        title = f"质量报告 · 批次 {batch_id}"
+        body = metrics.render_report(
+            batch_id=batch_id,
+            batch=batch,
+            data=data,
+            lists=lists,
+            generated_at=stamp,
+        )
+        summary = metrics.summarize(batch_id, data)
+
+        reports_dir = self.db_path.parent / "reports"
+        reports_dir.mkdir(parents=True, exist_ok=True)
+        safe_name = "".join(c if c.isalnum() or c in "-_." else "_" for c in batch_id)
+        body_path = reports_dir / f"{safe_name}.md"
+        try:
+            body_path.write_text(body, encoding="utf-8")
+        except OSError:
+            logger.exception("failed to write quality report file %s", body_path)
+
+        with self._lock:
+            self._conn.execute(
+                "INSERT OR REPLACE INTO testcase_reports "
+                "(id, batch_id, kind, title, summary_json, body_md, created_at) "
+                "VALUES (?, ?, 'quality', ?, ?, ?, ?)",
+                (
+                    report_id,
+                    batch_id,
+                    title,
+                    json.dumps(summary, ensure_ascii=False),
+                    body,
+                    stamp,
+                ),
+            )
+            self._conn.commit()
+        return {
+            "id": report_id,
+            "batch_id": batch_id,
+            "kind": "quality",
+            "title": title,
+            "summary": summary,
+            "body_md": body,
+            "path": str(body_path),
+            "created_at": stamp,
+        }
+
+    def list_reports(
+        self, *, batch_id: str = "", limit: int = 20
+    ) -> list[dict[str, Any]]:
+        sql = (
+            "SELECT id, batch_id, kind, title, summary_json, created_at "
+            "FROM testcase_reports"
+        )
+        params: list[Any] = []
+        if batch_id:
+            sql += " WHERE batch_id = ?"
+            params.append(batch_id)
+        sql += " ORDER BY created_at DESC LIMIT ?"
+        params.append(max(1, min(int(limit), 100)))
+        with self._lock:
+            rows = self._conn.execute(sql, params).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            try:
+                summary = json.loads(r["summary_json"] or "{}")
+            except (json.JSONDecodeError, TypeError):
+                summary = {}
+            out.append(
+                {
+                    "id": r["id"],
+                    "batch_id": r["batch_id"],
+                    "kind": r["kind"],
+                    "title": r["title"],
+                    "summary": summary,
+                    "created_at": float(r["created_at"]),
+                }
+            )
+        return out
+
+    def batches_for_points(self, ids: list[int]) -> list[str]:
+        """Distinct analysis batches a set of point ids belongs to."""
+        if not ids:
+            return []
+        placeholders = ",".join("?" for _ in ids)
+        with self._lock:
+            rows = self._conn.execute(
+                f"SELECT DISTINCT batch_id FROM test_points WHERE id IN ({placeholders})",
+                [int(i) for i in ids],
+            ).fetchall()
+        return [str(r["batch_id"]) for r in rows]
+
+    def get_report(self, report_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM testcase_reports WHERE id = ?", (report_id,)
+            ).fetchone()
+            if row is None:
+                # Convenience for "the report of batch X" lookups.
+                row = self._conn.execute(
+                    "SELECT * FROM testcase_reports WHERE batch_id = ? "
+                    "ORDER BY created_at DESC LIMIT 1",
+                    (report_id,),
+                ).fetchone()
+            if row is None:
+                return None
+            try:
+                summary = json.loads(row["summary_json"] or "{}")
+            except (json.JSONDecodeError, TypeError):
+                summary = {}
+        return {
+            "id": row["id"],
+            "batch_id": row["batch_id"],
+            "kind": row["kind"],
+            "title": row["title"],
+            "summary": summary,
+            "body_md": row["body_md"],
+            "created_at": float(row["created_at"]),
+        }
+
     @staticmethod
     def _row_to_analysis_batch(row: sqlite3.Row) -> dict[str, Any]:
         return {
@@ -1037,8 +1307,16 @@ class TestCaseStore:
             where.append("attention_reasons LIKE ?")
             params.append(f'%"{attention_reason}"%')
         if scenario_id is not None:
-            where.append("scenario_id = ?")
-            params.append(int(scenario_id))
+            # The workbench renders the "Cross-scenario / General" bucket as a
+            # synthetic row and filters it with ``-1`` (a real scenario id is
+            # always positive). Those points live in NULL, so an equality test
+            # matched nothing — the row showed a count and the list came back
+            # empty.
+            if int(scenario_id) < 0:
+                where.append("scenario_id IS NULL")
+            else:
+                where.append("scenario_id = ?")
+                params.append(int(scenario_id))
         if query:
             where.append("(title LIKE ? OR intent LIKE ?)")
             like = f"%{query}%"
@@ -1150,19 +1428,94 @@ class TestCaseStore:
             self._conn.commit()
         return cursor.rowcount > 0
 
-    def review_points(self, ids: list[int], action: str, comment: str = "") -> int:
+    def review_points(
+        self,
+        ids: list[int],
+        action: str,
+        comment: str = "",
+        *,
+        kind: str = "",
+        reason: str = "",
+        reviewed_by: str = "",
+    ) -> int:
         """Bulk approve / reject. ``approved`` also releases ``edited`` and
-        ``auto_approved`` points into the target state."""
+        ``auto_approved`` points into the target state.
+
+        ``kind`` is the rejection reason (``false_positive`` | ``duplicate`` |
+        ``out_of_scope`` | ``wrong_quote`` | ``other``). Only a rejection can
+        carry one; approving clears it so a re-approved point stops counting
+        as a false positive.
+        """
         target = {"approve": "approved", "reject": "rejected"}.get(action)
         if target is None or not ids:
             return 0
+        if target == "approved":
+            kind = ""
+            reason = ""
+        elif kind not in VALID_REVIEW_KINDS:
+            kind = ""
+        note = reason.strip() or comment
         placeholders = ",".join("?" for _ in ids)
         with self._lock:
             cursor = self._conn.execute(
                 f"UPDATE test_points SET review_status = ?, review_comment = ?, "
+                f"review_kind = ?, reviewed_by = ?, reviewed_at = ?, "
                 f"updated_at = ?, version = version + 1 WHERE id IN ({placeholders})",
-                [target, comment, time.time(), *[int(i) for i in ids]],
+                [
+                    target,
+                    note,
+                    kind,
+                    reviewed_by,
+                    time.time(),
+                    time.time(),
+                    *[int(i) for i in ids],
+                ],
             )
+            self._conn.commit()
+        return cursor.rowcount
+
+    def mark_case_adoption(
+        self,
+        ids: list[int],
+        action: str,
+        *,
+        kind: str = "",
+        reason: str = "",
+        reviewed_by: str = "",
+    ) -> int:
+        """Bulk adopt / reject generated cases for the quality metrics.
+
+        Kept separate from ``status`` (draft/adopted/archived, the library's
+        publish flow) but mirrored onto it when the verdicts agree, so the
+        library and the metrics page never show contradictory counts.
+        """
+        target = {"adopt": "adopted", "reject": "rejected"}.get(action)
+        if target is None or not ids:
+            return 0
+        if target == "adopted":
+            kind = ""
+        elif kind not in VALID_REVIEW_KINDS:
+            kind = ""
+        placeholders = ",".join("?" for _ in ids)
+        with self._lock:
+            if target == "adopted":
+                # Adoption also flips the library status: an adopted case
+                # should not still read as an untouched draft.
+                cursor = self._conn.execute(
+                    f"UPDATE test_cases SET adoption_status = 'adopted', "
+                    f"adoption_kind = '', adoption_reason = '', reviewed_at = ?, "
+                    f"status = CASE WHEN status = 'archived' THEN status ELSE 'adopted' END, "
+                    f"updated_at = ? WHERE id IN ({placeholders})",
+                    [time.time(), time.time(), *[int(i) for i in ids]],
+                )
+            else:
+                cursor = self._conn.execute(
+                    f"UPDATE test_cases SET adoption_status = 'rejected', "
+                    f"adoption_kind = ?, adoption_reason = ?, reviewed_at = ?, "
+                    f"status = CASE WHEN status = 'adopted' THEN 'draft' ELSE status END, "
+                    f"updated_at = ? WHERE id IN ({placeholders})",
+                    [kind, reason.strip(), time.time(), time.time(), *[int(i) for i in ids]],
+                )
             self._conn.commit()
         return cursor.rowcount
 
@@ -1343,6 +1696,15 @@ class TestCaseStore:
             "dedup_group": row["dedup_group"],
             "review_status": row["review_status"],
             "review_comment": row["review_comment"],
+            # Projection-safe: read through ``keys()`` so a store opened
+            # against a pre-v6 database (read-only tooling) still works.
+            "review_kind": row["review_kind"] if "review_kind" in row.keys() else "",
+            "reviewed_by": row["reviewed_by"] if "reviewed_by" in row.keys() else "",
+            "reviewed_at": (
+                float(row["reviewed_at"])
+                if "reviewed_at" in row.keys() and row["reviewed_at"]
+                else None
+            ),
             "stale": bool(row["stale"]),
             "version": int(row["version"]),
             "created_at": float(row["created_at"]),

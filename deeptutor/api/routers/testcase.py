@@ -27,7 +27,7 @@ import logging
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query, WebSocket, WebSocketDisconnect
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from deeptutor.api.utils.task_id_manager import TaskIDManager
 from deeptutor.logging import (
@@ -111,6 +111,32 @@ class BulkReviewRequest(BaseModel):
     ids: list[int]
     action: str  # "approve" | "reject"
     comment: str = ""
+    # Rejection taxonomy — only ``false_positive`` feeds the FP rate, and it
+    # must be explained. The dialog enforces this in the UI too; the check is
+    # repeated here because the endpoint is public to any client.
+    kind: str = ""
+    reason: str = ""
+
+    @model_validator(mode="after")
+    def _require_reason_for_false_positive(self):
+        if self.action == "reject" and self.kind == "false_positive":
+            if not (self.reason.strip() or self.comment.strip()):
+                raise ValueError("标记误报必须填写原因")
+        return self
+
+
+class CaseAdoptionRequest(BaseModel):
+    ids: list[int]
+    action: str  # "adopt" | "reject"
+    kind: str = ""
+    reason: str = ""
+
+    @model_validator(mode="after")
+    def _require_reason_for_false_positive(self):
+        if self.action == "reject" and self.kind == "false_positive":
+            if not self.reason.strip():
+                raise ValueError("标记误报必须填写原因")
+        return self
 
 
 class PointCreateRequest(BaseModel):
@@ -435,12 +461,151 @@ async def update_point(point_id: int, payload: PointUpdateRequest):
     return {"updated": True, "point": store.get_point(point_id)}
 
 
+def _schedule_quality_report(batch_id: str, *, reason: str = "") -> None:
+    """Refresh the batch's quality report off the request path.
+
+    Never raises: a report is a convenience artifact, and failing to write
+    one must not turn a successful review (or a finished generation) into an
+    error. Runs in the default executor because the store is synchronous.
+    """
+    if not batch_id:
+        return
+    store = get_testcase_store()
+
+    async def _run() -> None:
+        try:
+            loop = asyncio.get_running_loop()
+            await loop.run_in_executor(None, store.build_quality_report, batch_id)
+        except Exception:  # noqa: BLE001 — logged, deliberately swallowed
+            logger.exception("quality report refresh failed (%s) for %s", reason, batch_id)
+
+    try:
+        asyncio.create_task(_run())
+    except RuntimeError:
+        # No running loop (sync caller / script) — build inline instead.
+        try:
+            store.build_quality_report(batch_id)
+        except Exception:  # noqa: BLE001
+            logger.exception("quality report build failed (%s) for %s", reason, batch_id)
+
+
 @router.post("/points/review")
 async def review_points(payload: BulkReviewRequest):
-    updated = get_testcase_store().review_points(
-        payload.ids, payload.action, payload.comment
+    if payload.action not in ("approve", "reject"):
+        raise HTTPException(status_code=422, detail="action must be approve or reject")
+    from deeptutor.multi_user.context import get_current_user
+
+    user = get_current_user()
+    store = get_testcase_store()
+    updated = store.review_points(
+        payload.ids,
+        payload.action,
+        payload.comment,
+        kind=payload.kind,
+        reason=payload.reason,
+        reviewed_by=user.username or user.id,
+    )
+    # Once a batch has nothing left to review its rates are final — refresh
+    # the report then, so the archived asset matches the converged numbers.
+    for batch_id in store.batches_for_points(payload.ids):
+        summary = store.points_summary(batch_id)
+        if int(summary.get("pending_count") or 0) == 0:
+            _schedule_quality_report(batch_id, reason="review-converged")
+    return {"updated": updated}
+
+
+@router.post("/cases/adoption")
+async def mark_case_adoption(payload: CaseAdoptionRequest):
+    """Bulk adopt / reject generated cases (metrics dimension, not publish)."""
+    if payload.action not in ("adopt", "reject"):
+        raise HTTPException(status_code=422, detail="action must be adopt or reject")
+    from deeptutor.multi_user.context import get_current_user
+
+    user = get_current_user()
+    updated = get_testcase_store().mark_case_adoption(
+        payload.ids,
+        payload.action,
+        kind=payload.kind,
+        reason=payload.reason,
+        reviewed_by=user.username or user.id,
     )
     return {"updated": updated}
+
+
+# ---------------------------------------------------------------------------
+# REST: quality metrics + reports
+# ---------------------------------------------------------------------------
+
+
+@router.get("/quality")
+async def quality_metrics(
+    batch_id: str = Query(default=""),
+    scope: str = Query(default="points"),
+    trend_limit: int = Query(default=12, ge=1, le=50),
+):
+    """One batch's adoption / detection / false-positive rates.
+
+    ``scope=points`` (default) returns the point picture plus the per-scenario
+    breakdown, rejection attribution and the cross-batch trend; ``scope=cases``
+    returns the generated-case picture. Both read from the same denominator
+    definition so the two tabs never contradict each other.
+    """
+    store = get_testcase_store()
+    if not batch_id:
+        # No explicit batch → the newest batch that actually has points, which
+        # is what the dashboard strip and the empty state mean by "current".
+        # A still-running analysis would otherwise render an all-zero strip.
+        recent = store.list_analysis_batches(limit=20)
+        current = next((b for b in recent if int(b.get("point_count") or 0) > 0), None)
+        if current is None:
+            return {
+                "batch_id": "",
+                "batch": None,
+                "points": None,
+                "cases": None,
+                "scenarios": [],
+                "reasons": [],
+                "quote_gaps": [],
+                "trend": [],
+            }
+        batch_id = current["id"]
+    data = store.quality_metrics(batch_id, trend_limit=trend_limit)
+    if scope not in ("points", "cases", "both"):
+        raise HTTPException(status_code=422, detail="scope must be points or cases")
+    if scope == "cases":
+        data.pop("scenarios", None)
+        data.pop("reasons", None)
+        data.pop("quote_gaps", None)
+    return data
+
+
+@router.get("/reports")
+async def list_quality_reports(
+    batch_id: str = Query(default=""),
+    limit: int = Query(default=20, ge=1, le=100),
+):
+    return {"reports": get_testcase_store().list_reports(batch_id=batch_id, limit=limit)}
+
+
+@router.get("/reports/{report_id}")
+async def get_quality_report(report_id: str):
+    report = get_testcase_store().get_report(report_id)
+    if report is None:
+        raise HTTPException(status_code=404, detail="Report not found")
+    return report
+
+
+@router.post("/batches/{batch_id}/report")
+async def regenerate_quality_report(batch_id: str):
+    """(Re)generate the quality report for one analysis batch."""
+    try:
+        return get_testcase_store().build_quality_report(batch_id)
+    except Exception as exc:  # noqa: BLE001 — surface a readable message
+        logger.exception("quality report failed for batch %s", batch_id)
+        raise HTTPException(
+            status_code=500,
+            detail=f"报告生成失败：{format_exception_message(exc)}",
+        ) from exc
 
 
 # ---------------------------------------------------------------------------
@@ -1150,6 +1315,9 @@ async def _run_analysis_task(entry: Any, *, data: dict[str, Any], task_id: str) 
         stale_flagged = _propagate_stale_points(
             store, new_briefing=source_briefing, exclude_batch_id=task_id
         )
+        # A fresh analysis has a report too (all points pending, so the rates
+        # read as a baseline). Regenerated later as review converges.
+        _schedule_quality_report(task_id, reason="analysis-complete")
         task_manager.update_task_status(task_id, "completed")
         return {
             "final_type": "analysis_summary",
@@ -1429,6 +1597,17 @@ async def _run_generate_task(entry: Any, *, data: dict[str, Any], task_id: str) 
             )
         except Exception:
             logger.exception("[%s] failed to persist generated cases", task_id)
+
+        # Cases belong to a generation batch; the metrics denominator is the
+        # analysis batch they came from, so resolve it before reporting.
+        analysis_batch_id = str(data.get("analysis_batch_id") or "")
+        if not analysis_batch_id:
+            try:
+                batch_row = store.get_batch(task_id)
+                analysis_batch_id = (batch_row or {}).get("analysis_batch_id") or ""
+            except Exception:  # noqa: BLE001
+                analysis_batch_id = ""
+        _schedule_quality_report(analysis_batch_id, reason="generation-complete")
 
         task_manager.update_task_status(task_id, "completed")
         return {

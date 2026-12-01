@@ -8,6 +8,7 @@ import { useTranslation } from "react-i18next";
 import { cn } from "@/shared/ui";
 import { notify } from "@/lib/notifications";
 import { cancelTestcaseTask, listTestcaseTasks, retryTestcaseTask } from "@/lib/testcase-api";
+import { humanizeTaskError } from "@/lib/testcase-error";
 import type { TestcaseTask } from "@/lib/testcase-types";
 
 const POLL_RUNNING_MS = 5_000;
@@ -147,8 +148,11 @@ export default function TestcaseTaskIndicator() {
                           })}
                     </span>
                     {task.status === "failed" && task.error ? (
-                      <span className="block truncate text-[10px] text-destructive">
-                        {task.error}
+                      <span
+                        className="block truncate text-[10px] text-destructive"
+                        title={humanizeTaskError(task.error, 600)}
+                      >
+                        {humanizeTaskError(task.error, 120)}
                       </span>
                     ) : null}
                   </span>

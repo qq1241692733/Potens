@@ -76,6 +76,15 @@ class LLMProvider(ABC):
     _TRANSIENT_ERROR_MARKERS = (
         "429",
         "rate limit",
+        # Gateway-side quota errors that carry neither "429" nor the literal
+        # "rate limit" in the body: ``tpm_limited`` (tokens-per-minute tier
+        # cap) and ``oom_limited`` (model worker out of memory). Both clear
+        # on their own after a short wait, so they belong on the retry path
+        # instead of failing the whole generation run.
+        "tpm_limited",
+        "oom_limited",
+        "too many requests",
+        "quota exceeded",
         "500",
         "502",
         "503",
@@ -363,6 +372,12 @@ class LLMProvider(ABC):
                 return response
 
             delay = delays[attempt - 1]
+            # TPM/OOM caps are measured over a rolling window, so the 1/2/4s
+            # ladder is too short to help: give those two a floor long enough
+            # for the window to drain.
+            err_text = (response.content or "").lower()
+            if "tpm_limited" in err_text or "oom_limited" in err_text:
+                delay = max(float(delay), 15.0 * attempt)
             logger.warning(
                 "LLM transient error (attempt {}/{}), retrying in {}s: {}",
                 attempt,

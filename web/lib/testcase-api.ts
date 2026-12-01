@@ -17,6 +17,9 @@ import type {
   GenerationBatch,
   GenerationRequest,
   GenerationSourceRef,
+  QualityMetrics,
+  QualityReport,
+  ReviewKind,
   TestCase,
   TestcaseTask,
   TestPoint,
@@ -262,15 +265,107 @@ export async function reviewPoints(
   ids: number[],
   action: "approve" | "reject",
   comment = "",
+  options: { kind?: ReviewKind | ""; reason?: string } = {},
 ): Promise<number> {
   const res = await apiFetch("/api/testcase/points/review", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ids, action, comment }),
+    body: JSON.stringify({
+      ids,
+      action,
+      comment,
+      kind: options.kind ?? "",
+      reason: options.reason ?? "",
+    }),
   });
   if (!res.ok) throw apiError(res, "testcase");
   const data = (await res.json()) as { updated: number };
   return data.updated;
+}
+
+/** Bulk adopt / reject generated cases for the quality metrics. */
+export async function markCaseAdoption(
+  ids: number[],
+  action: "adopt" | "reject",
+  options: { kind?: ReviewKind | ""; reason?: string } = {},
+): Promise<number> {
+  const res = await apiFetch("/api/testcase/cases/adoption", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      ids,
+      action,
+      kind: options.kind ?? "",
+      reason: options.reason ?? "",
+    }),
+  });
+  if (!res.ok) throw apiError(res, "testcase");
+  const data = (await res.json()) as { updated: number };
+  return data.updated;
+}
+
+// ---------------------------------------------------------------------------
+// REST: quality metrics + reports
+// ---------------------------------------------------------------------------
+
+export interface QualityQuery {
+  batch_id?: string;
+  scope?: "points" | "cases" | "both";
+  trend_limit?: number;
+}
+
+/**
+ * Adoption / detection / false-positive picture for one analysis batch
+ * (omitting ``batch_id`` means "the newest batch" — what the dashboard and
+ * the empty state both mean by "current").
+ */
+export async function getQuality(params: QualityQuery = {}): Promise<QualityMetrics> {
+  const search = new URLSearchParams();
+  if (params.batch_id) search.set("batch_id", params.batch_id);
+  if (params.scope) search.set("scope", params.scope);
+  if (params.trend_limit) search.set("trend_limit", String(params.trend_limit));
+  const res = await apiFetch(`/api/testcase/quality?${search.toString()}`);
+  if (!res.ok) throw apiError(res, "testcase");
+  return res.json();
+}
+
+export type QualityReportRow = Omit<QualityReport, "body_md">;
+
+export async function listQualityReports(
+  batchId = "",
+  limit = 20,
+): Promise<QualityReportRow[]> {
+  const search = new URLSearchParams({ limit: String(limit) });
+  if (batchId) search.set("batch_id", batchId);
+  const res = await apiFetch(`/api/testcase/reports?${search.toString()}`);
+  if (!res.ok) throw apiError(res, "testcase");
+  const data = (await res.json()) as { reports: QualityReportRow[] };
+  return data.reports;
+}
+
+export async function getQualityReport(reportId: string): Promise<QualityReport> {
+  const res = await apiFetch(`/api/testcase/reports/${encodeURIComponent(reportId)}`);
+  if (!res.ok) throw apiError(res, "testcase");
+  return res.json();
+}
+
+/** Regenerate (and overwrite) the report of one analysis batch. */
+export async function regenerateQualityReport(batchId: string): Promise<QualityReport> {
+  const res = await apiFetch(
+    `/api/testcase/batches/${encodeURIComponent(batchId)}/report`,
+    { method: "POST" },
+  );
+  if (!res.ok) {
+    let detail = `report ${res.status}`;
+    try {
+      const data = (await res.json()) as { detail?: string };
+      if (data.detail) detail = data.detail;
+    } catch {
+      /* keep the status-based message */
+    }
+    throw new Error(detail);
+  }
+  return res.json();
 }
 
 export interface ExpertReviewRequest {

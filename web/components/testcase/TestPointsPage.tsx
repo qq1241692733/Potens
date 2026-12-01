@@ -35,6 +35,7 @@ import {
   TEST_CATEGORIES,
   type AnalysisBatch,
   type CoverageMatrix,
+  type ReviewKind,
   type TestPoint,
   type TestScenario,
 } from "@/lib/testcase-types";
@@ -45,6 +46,7 @@ import { CoverageTable } from "./test-points/CoverageTable";
 import { PointAddDialog, PointEditDialog } from "./test-points/PointDialogs";
 import { GenerateDialog } from "./test-points/GenerateDialog";
 import { ExpertReviewDialog } from "./test-points/ExpertReviewDialog";
+import { RejectDialog } from "./RejectDialog";
 
 /**
  * `/test-points` — the test-point review workbench.
@@ -82,7 +84,16 @@ export default function TestPointsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  const [scenarioFilter, setScenarioFilter] = useState<number | null>(null);
+  const [scenarioFilter, setScenarioFilter] = useState<number | null>(() => {
+    // Deep link from the quality page: ?scenario=<id> focuses one scenario,
+    // ?scenario=none focuses the cross-cutting bucket (stored as -1, the
+    // sentinel the list endpoint maps to `scenario_id IS NULL`).
+    const raw = searchParams.get("scenario");
+    if (!raw) return null;
+    if (raw === "none") return -1;
+    const id = Number(raw);
+    return Number.isFinite(id) && id > 0 ? id : null;
+  });
   const [categoryFilter, setCategoryFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [attentionOnly, setAttentionOnly] = useState(false);
@@ -104,6 +115,10 @@ export default function TestPointsPage() {
   const [deletingScenario, setDeletingScenario] = useState<TestScenario | null>(null);
   const [confirmingBatchDelete, setConfirmingBatchDelete] = useState(false);
   const [batchDeleteBusy, setBatchDeleteBusy] = useState(false);
+  // Positive feedback for bulk actions. Without it a click that changes
+  // nothing (every selected point already approved, nothing pending) looks
+  // like a dead button — the exact symptom reported from QA.
+  const [notice, setNotice] = useState("");
   const [pendingDeleteIds, setPendingDeleteIds] = useState<number[] | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [coverageCollapsed, setCoverageCollapsed] = useState(false);
@@ -245,6 +260,9 @@ export default function TestPointsPage() {
   // Cursor over the visible cards in their on-screen order (scenario groups,
   // render window applied). j/k move, a approve, r reject, x select, e edit.
   const [cursorId, setCursorId] = useState<number | null>(null);
+  // Rejection is a dialog, not a one-click: the reason decides whether the
+  // point counts as a false positive or a legitimate rejection.
+  const [rejectTargets, setRejectTargets] = useState<TestPoint[] | null>(null);
   const flatVisibleIds = useMemo(
     () =>
       [...pointsByScenario.values()]
@@ -265,21 +283,74 @@ export default function TestPointsPage() {
   }, []);
 
   const handleReview = useCallback(
-    async (ids: number[], action: "approve" | "reject") => {
-      // Optimistic: flip the cards immediately, reconcile on failure.
+    async (
+      ids: number[],
+      action: "approve" | "reject",
+      options: { kind?: ReviewKind | ""; reason?: string } = {},
+    ) => {
       const target = action === "approve" ? "approved" : "rejected";
+      // Never fire a request that cannot change anything: the bulk buttons
+      // used to call this with an empty id list and the click simply did
+      // nothing at all.
+      if (ids.length === 0) {
+        setNotice(
+          action === "approve"
+            ? t("testpoint.nothingToApprove", {
+                defaultValue: "No pending test points to approve.",
+              })
+            : t("testpoint.nothingToReject", {
+                defaultValue: "Select the test points you want to reject.",
+              }),
+        );
+        return;
+      }
+      setNotice("");
+      // Optimistic: flip the cards immediately, reconcile on failure.
       setPoints((prev) =>
         prev.map((p) => (ids.includes(p.id) ? { ...p, review_status: target } : p)),
       );
       setSelected(new Set());
       try {
-        await reviewPoints(ids, action);
+        const updated = await reviewPoints(ids, action, "", options);
+        setNotice(
+          action === "approve"
+            ? t("testpoint.approvedNotice", {
+                defaultValue: "Approved {{count}} test point(s).",
+                count: updated || ids.length,
+              })
+            : t("testpoint.rejectedNotice", {
+                defaultValue: "Rejected {{count}} test point(s).",
+                count: updated || ids.length,
+              }),
+        );
+        // Header chips ("pending", reviewed progress) are served by the
+        // batch row, so they only move after a reload — previously the
+        // numbers stayed frozen and made the action look ignored.
+        await load();
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err));
         await load();
       }
     },
-    [load],
+    [load, t],
+  );
+
+  // Every reject entry point funnels through here so the reason is always
+  // captured; approving skips the dialog (there is nothing to explain).
+  const requestReject = useCallback(
+    (targets: TestPoint[]) => {
+      if (targets.length === 0) {
+        setNotice(
+          t("testpoint.nothingToReject", {
+            defaultValue: "Select the test points you want to reject.",
+          }),
+        );
+        return;
+      }
+      setNotice("");
+      setRejectTargets(targets);
+    },
+    [t],
   );
 
   // Keyboard "s" / per-card button: accept the expert suggestion. Advisory
@@ -288,9 +359,9 @@ export default function TestPointsPage() {
     (point: TestPoint) => {
       const verdict = point.ai_review?.verdict;
       if (verdict === "approve") void handleReview([point.id], "approve");
-      else if (verdict === "reject") void handleReview([point.id], "reject");
+      else if (verdict === "reject") requestReject([point]);
     },
-    [handleReview],
+    [handleReview, requestReject],
   );
 
   const handleMove = useCallback(
@@ -373,9 +444,11 @@ export default function TestPointsPage() {
         case "a":
           if (cursorId != null) void handleReview([cursorId], "approve");
           break;
-        case "r":
-          if (cursorId != null) void handleReview([cursorId], "reject");
+        case "r": {
+          const point = cursorId != null ? points.find((p) => p.id === cursorId) : null;
+          if (point) requestReject([point]);
           break;
+        }
         case "x":
           if (cursorId != null) toggleSelect(cursorId);
           break;
@@ -400,7 +473,7 @@ export default function TestPointsPage() {
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [flatVisibleIds, cursorId, points, handleReview, toggleSelect, acceptExpertSuggestion]);
+  }, [flatVisibleIds, cursorId, points, handleReview, toggleSelect, acceptExpertSuggestion, requestReject]);
 
   const handleClearAll = useCallback(async () => {
     if (!batchId) return;
@@ -458,7 +531,13 @@ export default function TestPointsPage() {
   const approveAllVisible = useCallback(() => {
     const ids = points.filter((p) => p.review_status === "pending").map((p) => p.id);
     if (ids.length) void handleReview(ids, "approve");
-  }, [points, handleReview]);
+    else
+      setNotice(
+        t("testpoint.nothingToApprove", {
+          defaultValue: "No pending test points to approve.",
+        }),
+      );
+  }, [points, handleReview, t]);
 
   // Approve only pending points whose quotes the server verified — the
   // high-confidence fast lane that skips quote-by-quote checking.
@@ -467,6 +546,12 @@ export default function TestPointsPage() {
       points.filter(
         (p) => p.review_status === "pending" && p.quote_status === "verified",
       ).length,
+    [points],
+  );
+  // Everything still waiting for a human verdict in the current view. Drives
+  // the "approve all" affordance so it is never an enabled dead button.
+  const pendingVisibleCount = useMemo(
+    () => points.filter((p) => p.review_status === "pending").length,
     [points],
   );
   const approveVerifiedPending = useCallback(() => {
@@ -623,7 +708,9 @@ export default function TestPointsPage() {
               )}
             >
               {t("testpoint.allPoints", { defaultValue: "All test points" })}
-              <span className="text-xs text-muted-foreground">{total}</span>
+              <span className="text-xs text-muted-foreground">
+                {batch?.point_count ?? total}
+              </span>
             </button>
             {scenarios.map((scenario) => (
               <ScenarioNode
@@ -779,9 +866,17 @@ export default function TestPointsPage() {
                   size="sm"
                   variant="secondary"
                   disabled={verifiedPendingCount === 0}
-                  title={t("testpoint.approveVerifiedHint", {
-                    defaultValue: "Approves only test points that are pending review with verified source quotes",
-                  })}
+                  title={
+                    verifiedPendingCount === 0
+                      ? t("testpoint.approveVerifiedEmpty", {
+                          defaultValue:
+                            "No pending test points with verified quotes — every point here has already been reviewed.",
+                        })
+                      : t("testpoint.approveVerifiedHint", {
+                          defaultValue:
+                            "Approves only test points that are pending review with verified source quotes",
+                        })
+                  }
                   onClick={approveVerifiedPending}
                 >
                   {t("testpoint.approveVerified", {
@@ -803,13 +898,37 @@ export default function TestPointsPage() {
                     count: expertAgreedIds.length,
                   })}
                 </Button>
-                <Button size="sm" variant="secondary" onClick={approveAllVisible}>
-                  {t("testpoint.approveVisible", { defaultValue: "Approve all pending" })}
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={pendingVisibleCount === 0}
+                  title={
+                    pendingVisibleCount === 0
+                      ? t("testpoint.nothingToApprove", {
+                          defaultValue: "No pending test points to approve.",
+                        })
+                      : t("testpoint.approveVisibleHint", {
+                          defaultValue: "Approves every pending test point in the current filter",
+                        })
+                  }
+                  onClick={approveAllVisible}
+                >
+                  {t("testpoint.approveVisible", {
+                    defaultValue: "Approve all pending ({{count}})",
+                    count: pendingVisibleCount,
+                  })}
                 </Button>
                 <Button
                   size="sm"
                   variant="secondary"
                   disabled={selected.size === 0}
+                  title={
+                    selected.size === 0
+                      ? t("testpoint.selectFirst", {
+                          defaultValue: "Select test points first (checkbox on a card, or press x)",
+                        })
+                      : undefined
+                  }
                   onClick={() => void handleReview([...selected], "approve")}
                 >
                   {t("testpoint.approve", { defaultValue: "Approve" })}
@@ -818,7 +937,16 @@ export default function TestPointsPage() {
                   size="sm"
                   variant="secondary"
                   disabled={selected.size === 0}
-                  onClick={() => void handleReview([...selected], "reject")}
+                  title={
+                    selected.size === 0
+                      ? t("testpoint.selectFirst", {
+                          defaultValue: "Select test points first (checkbox on a card, or press x)",
+                        })
+                      : undefined
+                  }
+                  onClick={() =>
+                    requestReject(points.filter((p) => selected.has(p.id)))
+                  }
                 >
                   {t("testpoint.reject", { defaultValue: "Reject" })}
                 </Button>
@@ -910,6 +1038,11 @@ export default function TestPointsPage() {
             </div>
 
             {error && <InlineAlert tone="danger">{error}</InlineAlert>}
+            {!error && notice && (
+              <InlineAlert tone="info" className="py-1.5">
+                {notice}
+              </InlineAlert>
+            )}
 
             {/* Point list grouped by scenario */}
             <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
@@ -953,7 +1086,9 @@ export default function TestPointsPage() {
                               selected={selected.has(point.id)}
                               onToggleSelect={toggleSelect}
                               onApprove={(id) => void handleReview([id], "approve")}
-                              onReject={(id) => void handleReview([id], "reject")}
+                              onReject={(id) =>
+                                requestReject(points.filter((p) => p.id === id))
+                              }
                               onEdit={setEditing}
                               onDelete={(id) => void handleDelete([id])}
                             />
@@ -1028,6 +1163,18 @@ export default function TestPointsPage() {
           batchId={batchId}
           points={approvedSelected}
           onClose={() => setGenerating(false)}
+        />
+      )}
+
+      {/* Reject dialog — the only path that writes a rejection reason */}
+      {rejectTargets && (
+        <RejectDialog
+          points={rejectTargets}
+          onClose={() => setRejectTargets(null)}
+          onSubmit={async (kind, reason) => {
+            const ids = rejectTargets.map((p) => p.id);
+            await handleReview(ids, "reject", { kind, reason });
+          }}
         />
       )}
 

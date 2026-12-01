@@ -131,6 +131,10 @@ export interface TestCase {
   source_ref?: string;
   metadata?: { source_refs?: GenerationSourceRef[]; [k: string]: unknown };
   status?: "draft" | "adopted" | "archived";
+  /** Metrics dimension, separate from the library's publish ``status``. */
+  adoption_status?: "pending" | "adopted" | "rejected" | string;
+  adoption_kind?: ReviewKind | "";
+  adoption_reason?: string;
   batch_id?: string;
   created_at?: number;
   updated_at?: number;
@@ -149,6 +153,27 @@ export const POINT_REVIEW_STATUSES = [
   "auto_approved",
 ] as const;
 export type PointReviewStatus = (typeof POINT_REVIEW_STATUSES)[number];
+
+/**
+ * Why a point (or a case) was rejected. ``false_positive`` is the only kind
+ * that feeds the false-positive rate — a duplicate or an out-of-scope point
+ * was still extracted from the requirement, so counting it as a hallucination
+ * would understate quality.
+ */
+export const REVIEW_KINDS = [
+  "false_positive",
+  "duplicate",
+  "out_of_scope",
+  "wrong_quote",
+  "other",
+] as const;
+export type ReviewKind = (typeof REVIEW_KINDS)[number];
+
+/** Kinds that must carry a written explanation. */
+export const REVIEW_KINDS_REQUIRING_REASON: readonly ReviewKind[] = [
+  "false_positive",
+  "other",
+];
 
 /** A Partner / Partner Group's advisory verdict on a test point. Written by
  *  the expert-review task; never influences review_status on its own. */
@@ -213,6 +238,14 @@ export interface TestPoint {
   dedup_group?: number | null;
   review_status: PointReviewStatus | string;
   review_comment?: string;
+  /**
+   * Rejection taxonomy. Only ``false_positive`` counts toward the false
+   * positive rate; the rest are legitimate rejections (duplicate, out of
+   * scope, bad quote) and only feed the rejection rate.
+   */
+  review_kind?: ReviewKind | "";
+  reviewed_by?: string;
+  reviewed_at?: number | null;
   origin?: Partial<TestPoint> | null;
   /** Advisory expert verdict (Partner / Partner Group); human gate untouched. */
   ai_review?: ExpertReview | null;
@@ -366,3 +399,104 @@ export const PRIORITY_TONE: Record<
   P2: "info",
   P3: "neutral",
 };
+
+// ---------------------------------------------------------------------------
+// Quality metrics (adoption / detection / false positive)
+// ---------------------------------------------------------------------------
+
+/**
+ * One set of counts behind a rate. Mirrors
+ * ``deeptutor/services/testcase/metrics.py::_rates`` — the numbers are
+ * computed in SQL so the page, the dashboard strip and the report never
+ * disagree.
+ */
+export interface QualityCounts {
+  total: number;
+  approved?: number;
+  rejected?: number;
+  pending: number;
+  verified?: number;
+  false_positive?: number;
+}
+
+export interface PointQuality extends QualityCounts {
+  adoption: number;
+  detection: number;
+  false_positive_rate: number;
+  pending_rate: number;
+  rejection_rate?: number;
+  /** Fewer than 10 points: show "small sample" instead of a confident number. */
+  low_sample: boolean;
+}
+
+export interface CaseQuality {
+  total: number;
+  adopted: number;
+  rejected: number;
+  pending: number;
+  traced: number;
+  adoption: number;
+  detection: number;
+  false_positive_rate: number;
+  pending_rate: number;
+  low_sample: boolean;
+}
+
+export interface ScenarioQuality extends PointQuality {
+  /** ``null`` = cross-cutting bucket ("跨场景 / 整体"), never a real id. */
+  scenario_id: number | null;
+  name: string;
+}
+
+export interface ReasonBucket {
+  kind?: string;
+  status?: string;
+  label: string;
+  count: number;
+}
+
+export interface QualityTrendPoint extends PointQuality {
+  batch_id: string;
+  objective: string;
+  created_at: number;
+}
+
+export interface QualityMetrics {
+  batch_id: string;
+  batch?: {
+    id: string;
+    objective: string;
+    status: string;
+    created_at: number;
+    source_kinds: string[];
+  } | null;
+  points: PointQuality | null;
+  cases: CaseQuality | null;
+  scenarios?: ScenarioQuality[];
+  reasons?: ReasonBucket[];
+  quote_gaps?: ReasonBucket[];
+  trend: QualityTrendPoint[];
+}
+
+export interface QualityReportSummary {
+  batch_id: string;
+  total: number;
+  adoption: number;
+  detection: number;
+  false_positive_rate: number;
+  pending: number;
+  cases_total: number;
+  cases_adoption: number;
+  low_sample: boolean;
+}
+
+export interface QualityReport {
+  id: string;
+  batch_id: string;
+  kind: string;
+  title: string;
+  summary: QualityReportSummary;
+  body_md?: string;
+  path?: string;
+  created_at: number;
+}

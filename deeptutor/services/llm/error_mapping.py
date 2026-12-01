@@ -135,7 +135,16 @@ _GLOBAL_RULES: list[MappingRule] = [
         factory=_rate_limit_error,
     ),
     MappingRule(
-        classifier=_message_contains("rate limit", "429", "quota"),
+        classifier=_message_contains(
+            "rate limit",
+            "429",
+            "quota",
+            # Gateway tiers that rate-limit by tokens/minute or by worker
+            # memory without saying "429" in the body.
+            "tpm_limited",
+            "oom_limited",
+            "too many requests",
+        ),
         factory=_rate_limit_error,
     ),
     MappingRule(

@@ -1,5 +1,6 @@
 import {
   Activity,
+  BarChart3,
   BookOpenText,
   BookText,
   ClipboardCheck,
@@ -106,6 +107,16 @@ export const PRIMARY_NAV: NavEntry[] = [
     label: 'Case Library',
     icon: ListChecks,
     tooltipKey: 'Browse, edit and export every generated test case.',
+    section: 'testing',
+  },
+  {
+    // Sits right after the library: the numbers describe the same assets,
+    // and the page's whole job is to answer "can I trust what was generated".
+    href: '/insights',
+    label: 'Quality Metrics',
+    icon: BarChart3,
+    tooltipKey:
+      'Adoption, detection and false-positive rates for generated test points, with per-scenario breakdown and archived reports.',
     section: 'testing',
   },
   {

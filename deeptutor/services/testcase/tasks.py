@@ -157,7 +157,11 @@ class TestcaseTaskRegistry:
                 raise
             except Exception as exc:
                 entry.status = "failed"
-                entry.error = str(exc)
+                # Readable form: the task center renders this string verbatim,
+                # and ``str(exc)`` on a provider error is a raw dict repr.
+                from deeptutor.utils.error_utils import format_exception_message
+
+                entry.error = format_exception_message(exc)
                 logger.exception("testcase task %s failed: %s", entry.id, exc)
             finally:
                 entry.finished_at = time.time()

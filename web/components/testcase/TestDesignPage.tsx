@@ -21,12 +21,14 @@ import { browserStorage } from "@/shared/storage";
 import {
   attachTestcaseTask,
   cancelTestcaseTask,
+  listTestcaseTasks,
   startTestcaseAnalysis,
   startTestcaseGeneration,
   type GenerationEvent,
   type GenerationHandle,
   type GenerationStage,
 } from "@/lib/testcase-api";
+import { humanizeTaskError } from "@/lib/testcase-error";
 import type {
   GenerationSourceRef,
   StreamedScenario,
@@ -69,6 +71,12 @@ export default function TestDesignPage() {
   const { t } = useTranslation();
   const searchParams = useSearchParams();
   const attachTaskId = searchParams.get("task") || "";
+  // Task id discovered by the mount-time probe (no ?task= in the URL). A run
+  // keeps going server-side after the user navigates away; without this the
+  // page came back completely idle — no stepper, no progress — while the
+  // task center showed the very same run still working.
+  const [resumeTaskId, setResumeTaskId] = useState("");
+  const [resumedFromTask, setResumedFromTask] = useState(false);
   const [config, setConfig] = useState<TestcaseFormConfig>(DEFAULT_FORM_CONFIG);
   // Attached tasks drive their own stage order — an analyze task attaches
   // with kind "analyze" regardless of the form's current mode.
@@ -304,10 +312,41 @@ export default function TestDesignPage() {
   // NOT trigger a second subscription to the same task, or every streamed
   // chunk renders twice.
   const attachedOnceRef = useRef("");
+  const probedRef = useRef(false);
+
+  // No ?task= in the URL: look for a run of ours that is still alive in the
+  // server registry and take it over. Only running/queued tasks qualify — a
+  // finished one has its own permanent home (review workbench / case
+  // library), and silently replaying it here would be surprising.
   useEffect(() => {
-    if (!attachTaskId || attachedOnceRef.current === attachTaskId) return;
-    if (attachTaskId === localTaskIdRef.current) return;
-    attachedOnceRef.current = attachTaskId;
+    if (attachTaskId || probedRef.current) return;
+    probedRef.current = true;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const data = await listTestcaseTasks(10);
+        const active = data.tasks.find(
+          (task) =>
+            (task.kind === "analyze" || task.kind === "generate") &&
+            (task.status === "running" || task.status === "queued"),
+        );
+        if (!active || cancelled) return;
+        setResumeTaskId(active.id);
+        setResumedFromTask(true);
+      } catch {
+        /* probe is best-effort — the form still works without it */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [attachTaskId]);
+
+  const taskToAttach = attachTaskId || resumeTaskId;
+  useEffect(() => {
+    if (!taskToAttach || attachedOnceRef.current === taskToAttach) return;
+    if (taskToAttach === localTaskIdRef.current) return;
+    attachedOnceRef.current = taskToAttach;
     handleRef.current?.close();
     setRunState("running");
     setActiveStage("");
@@ -323,7 +362,7 @@ export default function TestDesignPage() {
     setSources([]);
     setSummary(null);
     setError("");
-    handleRef.current = attachTestcaseTask(attachTaskId, {
+    handleRef.current = attachTestcaseTask(taskToAttach, {
       ...sharedHandlers,
       onTaskId: (id, kind) => {
         setCurrentTaskId(id);
@@ -341,10 +380,13 @@ export default function TestDesignPage() {
       onComplete: markRunComplete,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [attachTaskId]);
+  }, [taskToAttach]);
 
   const start = useCallback(() => {
     handleRef.current?.close();
+    // A fresh run owns the page from now on — drop the resumed one.
+    setResumeTaskId("");
+    setResumedFromTask(false);
     setRunState("running");
     setActiveStage("");
     setDoneStages(new Set());
@@ -485,7 +527,7 @@ export default function TestDesignPage() {
           </div>
           {error && (
             <div className="mt-3 space-y-2">
-              <InlineAlert tone="danger">{error}</InlineAlert>
+              <InlineAlert tone="danger">{humanizeTaskError(error, 400)}</InlineAlert>
               <div className="flex gap-2">
                 <Button
                   size="sm"
@@ -576,13 +618,31 @@ error: ${error}`;
                 {t("testcase.backToLive", { defaultValue: "Back to live stage" })}
               </button>
             )}
-            {running && (
-              <StatusChip tone="info" className="ml-auto">
+            {runState !== "idle" && (
+              <StatusChip
+                tone={runState === "done" ? "success" : runState === "error" ? "danger" : "info"}
+                className="ml-auto"
+              >
                 {(config.countAuto ? `${itemCount}` : `${itemCount}/${config.count}`) +
                   ` · ${elapsedTick}s`}
               </StatusChip>
             )}
           </div>
+
+          {/* Resumed run: the page took over a task that was started earlier
+              (or in another tab). Say so, otherwise the streaming content
+              appears out of nowhere. */}
+          {resumedFromTask && taskToAttach && (
+            <div className="border-b border-border px-4 py-2">
+              <InlineAlert tone="info" className="py-1.5">
+                {t("testcase.resumedTask", {
+                  defaultValue:
+                    "Resumed the test-design task that is still running on the server ({{task}}).",
+                  task: taskToAttach.slice(0, 28),
+                })}
+              </InlineAlert>
+            </div>
+          )}
 
           <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
             {runState === "idle" && (

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
+import json
 import re
 import secrets
 import string
@@ -86,21 +87,54 @@ class AnthropicProvider(LLMProvider):
         self._client = AsyncAnthropic(**client_kw)
 
     @classmethod
-    def _handle_error(cls, e: Exception) -> LLMResponse:
+    def _error_detail(cls, e: Exception) -> str:
+        """Human-readable single-line detail from an SDK/proxy error.
+
+        Anthropic-compatible gateways answer with ``{"error": {"message":
+        "tpm_limited: ..."}}``. The old code did ``str(payload)`` on that
+        dict, so users saw a Python repr (``{'error': {'message': '...'}}``)
+        in the task center instead of the actual message.
+        """
         payload = (
             getattr(e, "body", None)
             or getattr(e, "doc", None)
             or getattr(getattr(e, "response", None), "text", None)
         )
-        payload_text = (
-            payload if isinstance(payload, str) else str(payload) if payload is not None else ""
+        detail = ""
+        data: Any = payload
+        if isinstance(payload, str):
+            text = payload.strip()
+            try:
+                data = json.loads(text)
+            except (json.JSONDecodeError, ValueError):
+                data = text
+        if isinstance(data, dict):
+            err = data.get("error")
+            if isinstance(err, dict):
+                detail = str(err.get("message") or err.get("type") or "")
+                code = str(err.get("code") or "")
+                if code and code not in detail:
+                    detail = f"{detail} [{code}]" if detail else code
+            elif isinstance(err, str):
+                detail = err
+            elif data.get("message"):
+                detail = str(data["message"])
+        elif isinstance(data, str):
+            detail = data
+        if not detail:
+            detail = str(e)
+        detail = " ".join(detail.split())
+        status = getattr(e, "status_code", None)
+        if status:
+            detail = f"{detail} (HTTP {status})"
+        return detail[:400]
+
+    @classmethod
+    def _handle_error(cls, e: Exception) -> LLMResponse:
+        return LLMResponse(
+            content=f"Error calling LLM: {cls._error_detail(e)}",
+            finish_reason="error",
         )
-        msg = (
-            f"Error: {payload_text.strip()[:500]}"
-            if payload_text.strip()
-            else f"Error calling LLM: {e}"
-        )
-        return LLMResponse(content=msg, finish_reason="error")
 
     @staticmethod
     def _strip_prefix(model: str) -> str:
