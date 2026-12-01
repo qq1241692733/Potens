@@ -1,6 +1,3 @@
-# Eval artifacts — never commit recordings, reports or cached runtime homes.
 reports/
-.recordings/
 .eval-home/
 __pycache__/
-*.pyc

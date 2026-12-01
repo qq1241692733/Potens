@@ -1,5 +1,4 @@
-# Evaluation-only dependencies. Kept out of the project's own requirement
-# files so the harness stays zero-intrusion: install with
-#   pip install -r evals/requirements.txt
-deepeval>=3.0,<4.0
-pytest>=7.0.0
+# 评测客户端。必须是完整包：mlflow-tracing 只有 tracing，没有 mlflow.genai / evaluate。
+# 版本与 ops/mlflow/server/Dockerfile 里的 tracking server 保持一致。
+mlflow==3.18.0
+openai>=1.30.0

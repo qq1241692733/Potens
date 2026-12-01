@@ -296,6 +296,13 @@ dev = [
 # so that recreating the container does not silently lose tracing.
 observability = ["mlflow-tracing>=3.0,<4.0"]
 
+# Offline evaluation client. Deliberately the **full** mlflow package:
+# ``mlflow-tracing`` (above) only ships tracing — it has no ``mlflow.genai``
+# and no ``evaluate()``, so an eval run would fail on import. Pinned to the
+# tracking-server version in ops/mlflow/server/Dockerfile. Not folded into
+# ``all``: it pulls pandas/pyarrow/sqlalchemy, which normal deploys don't need.
+evals = ["mlflow==3.18.0", "openai>=1.30.0"]
+
 all = [
     "deeptutor[partners]",
     "deeptutor[matrix]",

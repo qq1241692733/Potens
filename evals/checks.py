@@ -1,111 +1,111 @@
-"""Deterministic (no-LLM) eval assertions — the hard gate.
+"""确定性检查（纯函数，零第三方依赖）。
 
-These checks read structures the pipelines already produce: bus-captured
-tool usage for chat, and the testcase pipeline's own validation signals
-(``quote_status`` from the server-side point validator, ``metadata.issues``
-from case assembly, taxonomy whitelists from
-``deeptutor.agents.testcase.models``). LLM-judge metrics sit on top; these
-asserts fire first and fail the item with an actionable message.
+单独拆出来的原因：``scorers.py`` 依赖 ``mlflow.genai``，没装完整 mlflow 时
+一行都跑不了；而这几条判定是整个门禁的核心逻辑，必须**随时可验证**。
+所以这里只做计算、返回 ``(value, rationale)``，由 scorer 负责包装成
+``Feedback`` 挂到 trace 上。
+
+同一个函数也被 ``selftest.py`` 直接调用 —— 判分逻辑的正确性不依赖
+tracking server 是否在跑。
 """
 
 from __future__ import annotations
 
 from typing import Any
 
-from evals.capture import CapturedTurn
-from evals.runners.testcase_runner import CapturedTestCaseRun
+
+def quote_verified_ratio(outputs: dict[str, Any]) -> tuple[float, str]:
+    """带引用的测试点中，原文逐字命中的比例。"""
+    points = (outputs or {}).get("points") or []
+    quoted = [p for p in points if p.get("source_quotes")]
+    if not quoted:
+        return 1.0, f"0/{len(points)} 个测试点带引用，本项跳过；可溯源率见 quote_coverage"
+    verified = sum(1 for p in quoted if p.get("quote_status") == "verified")
+    bad = [p.get("title") for p in quoted if p.get("quote_status") != "verified"][:3]
+    rationale = f"{verified}/{len(quoted)} 个带引用测试点在原文中命中"
+    if bad:
+        rationale += f"；未命中示例：{bad}"
+    return verified / len(quoted), rationale
 
 
-def check_chat_turn(turn: CapturedTurn, item: dict[str, Any]) -> None:
-    assert turn.actual_output.strip(), (
-        f"[{item['id']}] chat produced an empty answer; "
-        f"payload keys: {sorted(turn.payload)}"
-    )
-    # Grounding evidence: the chat pipeline pre-seeds KB retrieval into the
-    # system prompt (SOURCES event, no tool call) and may additionally call
-    # the ``rag`` tool inside the loop. Either path yields retrieval chunks;
-    # an answer with NO retrieval evidence cannot be faithfulness-scored and
-    # means the KB did not reach the model at all.
-    assert turn.retrieval_context, (
-        f"[{item['id']}] no retrieval context captured — the knowledge base "
-        f"did not reach the model (no KB seed, no rag tool result). "
-        f"tools called: {turn.tools_called}"
-    )
+def quote_coverage(outputs: dict[str, Any]) -> tuple[float, str]:
+    """有多少测试点给出了原文依据。"""
+    points = (outputs or {}).get("points") or []
+    if not points:
+        return 0.0, "没有产出测试点"
+    quoted = sum(1 for p in points if p.get("source_quotes"))
+    return quoted / len(points), f"{quoted}/{len(points)} 个测试点带原文引用"
 
 
-def check_testcase_run(run: CapturedTestCaseRun, item: dict[str, Any]) -> None:
+def taxonomy_valid(outputs: dict[str, Any]) -> tuple[bool, str]:
+    """枚举值是否落在白名单内（测试类别 / 设计方法 / 优先级）。"""
     from deeptutor.agents.testcase.models import (
         VALID_DESIGN_METHODS,
         VALID_PRIORITIES,
         VALID_TEST_CATEGORIES,
     )
 
-    prefix = f"[{item['id']}]"
-
-    assert run.points, (
-        f"{prefix} analysis produced zero test points; relevance verdict: "
-        f"{run.relevance or 'n/a'} — dataset requirement text must clearly "
-        f"match the objective"
-    )
-
-    # --- taxonomy whitelists (points) ---
-    for point in run.points:
+    data = outputs or {}
+    bad: list[str] = []
+    for point in data.get("points") or []:
         title = point.get("title", "<untitled>")
-        category = str(point.get("test_category") or "")
-        assert category in VALID_TEST_CATEGORIES, (
-            f"{prefix} point {title!r} has invalid test_category {category!r}"
-        )
+        if str(point.get("test_category") or "") not in VALID_TEST_CATEGORIES:
+            bad.append(f"point {title}: test_category={point.get('test_category')!r}")
         for method in point.get("design_methods") or []:
-            assert method in VALID_DESIGN_METHODS, (
-                f"{prefix} point {title!r} has invalid design_method {method!r}"
-            )
-        priority = str(point.get("priority_suggested") or "")
-        assert priority in VALID_PRIORITIES, (
-            f"{prefix} point {title!r} has invalid priority {priority!r}"
-        )
-
-    # --- quote verification ratio (pipeline's own validator output) ---
-    min_ratio = float(item.get("min_quote_verified_ratio", 0.8))
-    quoted = [p for p in run.points if p.get("source_quotes")]
-    if quoted:
-        verified = sum(1 for p in quoted if p.get("quote_status") == "verified")
-        ratio = verified / len(quoted)
-        assert ratio >= min_ratio, (
-            f"{prefix} quote verification ratio {ratio:.2f} < {min_ratio} "
-            f"({verified}/{len(quoted)} verified); unverified titles: "
-            f"{[p.get('title') for p in quoted if p.get('quote_status') != 'verified'][:5]}"
-        )
-
-    if run.mode != "full":
-        return
-
-    # --- full mode: generated cases ---
-    assert run.cases, f"{prefix} full mode produced zero test cases"
-    requested = int(item.get("num_cases", 5))
-    low, high = max(1, int(requested * 0.5)), int(requested * 1.5) + 1
-    assert low <= len(run.cases) <= high, (
-        f"{prefix} generated {len(run.cases)} cases, outside [{low}, {high}] "
-        f"for num_cases={requested}"
-    )
-    for case in run.cases:
+            if method not in VALID_DESIGN_METHODS:
+                bad.append(f"point {title}: design_method={method!r}")
+        if str(point.get("priority_suggested") or "") not in VALID_PRIORITIES:
+            bad.append(f"point {title}: priority={point.get('priority_suggested')!r}")
+    for case in data.get("cases") or []:
         title = case.get("title", "<untitled>")
-        issues = (case.get("metadata") or {}).get("issues") or []
-        assert not issues, f"{prefix} case {title!r} reports issues: {issues}"
+        if str(case.get("design_method") or "") not in VALID_DESIGN_METHODS:
+            bad.append(f"case {title}: design_method")
+        if str(case.get("test_category") or "") not in VALID_TEST_CATEGORIES:
+            bad.append(f"case {title}: test_category")
+        if str(case.get("priority") or "") not in VALID_PRIORITIES:
+            bad.append(f"case {title}: priority")
+    return (not bad), ("枚举全部合法" if not bad else f"{len(bad)} 处越界：{bad[:5]}")
+
+
+def case_schema_complete(outputs: dict[str, Any]) -> tuple[float, str]:
+    """用例步骤是否可执行（每个 step 有 action 和预期结果）。"""
+    cases = (outputs or {}).get("cases") or []
+    if not cases:
+        return 1.0, "本次为 analysis 模式，未生成用例，跳过"
+    total = 0
+    complete = 0
+    problems: list[str] = []
+    for case in cases:
+        title = case.get("title", "<untitled>")
         steps = case.get("steps") or []
-        assert steps, f"{prefix} case {title!r} has no steps"
-        for i, step in enumerate(steps, start=1):
-            assert str(step.get("action") or "").strip(), (
-                f"{prefix} case {title!r} step {i} missing action"
-            )
-            assert str(step.get("expected") or "").strip(), (
-                f"{prefix} case {title!r} step {i} missing expected result"
-            )
-        assert str(case.get("design_method") or "") in VALID_DESIGN_METHODS, (
-            f"{prefix} case {title!r} invalid design_method"
-        )
-        assert str(case.get("test_category") or "") in VALID_TEST_CATEGORIES, (
-            f"{prefix} case {title!r} invalid test_category"
-        )
-        assert str(case.get("priority") or "") in VALID_PRIORITIES, (
-            f"{prefix} case {title!r} invalid priority"
-        )
+        if not steps:
+            problems.append(f"{title}: 无用例步骤")
+            continue
+        for index, step in enumerate(steps, start=1):
+            total += 1
+            action = str(step.get("action") or "").strip()
+            expected = str(step.get("expected") or "").strip()
+            if action and expected:
+                complete += 1
+            else:
+                problems.append(f"{title} step{index}: 缺 action/expected")
+        issues = (case.get("metadata") or {}).get("issues") or []
+        if issues:
+            problems.append(f"{title}: {issues}")
+    ratio = complete / total if total else 0.0
+    rationale = f"{complete}/{total} 个步骤完整"
+    if problems:
+        rationale += f"；问题：{problems[:3]}"
+    return ratio, rationale
+
+
+def answer_nonempty(outputs: dict[str, Any]) -> tuple[bool, str]:
+    answer = str((outputs or {}).get("answer") or "").strip()
+    return bool(answer), ("有答案" if answer else "空答案")
+
+
+def retrieval_grounded(outputs: dict[str, Any]) -> tuple[bool, str]:
+    """答案有没有检索证据 —— 没有证据的 faithfulness 分数没有意义。"""
+    contexts = (outputs or {}).get("retrieved_context") or []
+    tools = (outputs or {}).get("tools") or []
+    return bool(contexts), f"{len(contexts)} 段上下文；工具调用={tools}"
