@@ -171,6 +171,25 @@ def update_browser_settings(patch: dict[str, Any]) -> dict[str, Any]:
     return get_browser_settings() if isinstance(saved, dict) else dict(_DEFAULT_SETTINGS)
 
 
+def _effective_home() -> str:
+    """Home directory of the account this process actually runs as.
+
+    ``$HOME`` cannot be trusted here: the container entrypoint starts as root
+    and supervisord drops to ``deeptutor`` without rewriting it, so ``$HOME``
+    still points at ``/root`` — a directory the app user cannot open.
+    """
+    import os
+
+    if os.name == "nt":
+        return os.environ.get("USERPROFILE") or os.path.expanduser("~")
+    try:
+        import pwd
+
+        return pwd.getpwuid(os.geteuid()).pw_dir
+    except Exception:
+        return os.environ.get("HOME") or os.path.expanduser("~")
+
+
 def _bsk_env() -> dict[str, str]:
     """Environment for bsk invocations.
 
@@ -182,6 +201,16 @@ def _bsk_env() -> dict[str, str]:
     import os
 
     env = dict(os.environ)
+    # bsk keeps its discovery file, lock and IPC socket under ``$HOME/.bsk``.
+    # In the shipped image the backend is launched by a root-owned entrypoint
+    # that drops privileges, so ``HOME`` can still be ``/root`` even though the
+    # process runs as ``deeptutor``: bsk then looks in a directory this user
+    # cannot read and *every* client command fails with "read
+    # /root/.bsk/daemon.json: Permission denied". Pin HOME to the effective
+    # user's real home so the daemon and its clients agree on one directory.
+    home = _effective_home()
+    if home:
+        env["HOME"] = home
     if _managed_daemon_running():
         env["BSK_AUTO_START"] = "0"
     env.setdefault("NO_COLOR", "1")
