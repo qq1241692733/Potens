@@ -178,7 +178,13 @@ RUN sed -i "s|http://deb.debian.org|${DEBIAN_MIRROR}|g" \
 #
 # The musl build is a static binary — it runs on this glibc image, on Alpine
 # runners, and on arm64 without extra runtime packages.
+#
+# The amd64 tarball is vendored under ``ops/bsk/`` because downloading it
+# during the build proved unreliable from this host (curl exits 22 / returns a
+# truncated body on some builds). Vendoring also makes an offline rebuild
+# possible. Other architectures still fall back to the release URL.
 ARG BSK_CLI_VERSION=0.5.0
+COPY ops/bsk/ /opt/bsk-dist/
 RUN set -eux; \
     arch="$(dpkg --print-architecture)"; \
     case "$arch" in \
@@ -186,9 +192,15 @@ RUN set -eux; \
         arm64) target=aarch64-unknown-linux-musl ;; \
         *) echo "bsk: unsupported architecture $arch" >&2; exit 1 ;; \
     esac; \
-    url="https://github.com/Tencent/BrowserSkill/releases/download/cli-v${BSK_CLI_VERSION}/bsk-v${BSK_CLI_VERSION}-${target}.tar.gz"; \
-    echo "Installing bsk ${BSK_CLI_VERSION} (${target})"; \
-    curl -fsSL --retry 3 --retry-delay 2 -o /tmp/bsk.tar.gz "$url"; \
+    dist="/opt/bsk-dist/bsk-v${BSK_CLI_VERSION}-${target}.tar.gz"; \
+    if [ -f "$dist" ]; then \
+        echo "Installing bsk ${BSK_CLI_VERSION} (${target}) from vendored tarball"; \
+        cp "$dist" /tmp/bsk.tar.gz; \
+    else \
+        url="https://github.com/Tencent/BrowserSkill/releases/download/cli-v${BSK_CLI_VERSION}/bsk-v${BSK_CLI_VERSION}-${target}.tar.gz"; \
+        echo "Installing bsk ${BSK_CLI_VERSION} (${target}) from ${url}"; \
+        curl -fsSL --retry 3 --retry-delay 2 -o /tmp/bsk.tar.gz "$url"; \
+    fi; \
     tar -xzf /tmp/bsk.tar.gz -C /tmp bsk; \
     install -m 0755 /tmp/bsk /usr/local/bin/bsk; \
     rm -f /tmp/bsk /tmp/bsk.tar.gz; \
