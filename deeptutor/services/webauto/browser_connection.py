@@ -309,6 +309,11 @@ async def get_connection_status() -> dict[str, Any]:
         "daemon": daemon,
         "devices": devices,
         "settings": settings,
+        # Where the server itself runs. The panel uses this to seed the
+        # listener address: inside a container the daemon must bind
+        # 0.0.0.0 (and therefore TLS) to be reachable by the host reverse
+        # proxy, while a desktop install keeps the loopback default.
+        "runtime": {"container": Path("/.dockerenv").exists()},
         "min_extension_version": "0.5.0",
         # We ship our own Potens Bridge build instead of linking the public
         # extension stores: this daemon (and backends/bsk.py) speaks protocol
@@ -326,7 +331,30 @@ async def get_connection_status() -> dict[str, Any]:
 
 
 async def create_pairing_link(origin: str = "") -> dict[str, Any]:
-    """Generate a one-use pairing link (server mode must be running)."""
+    """Generate a one-use pairing link (server mode must be running).
+
+    The link's prefix is whatever ``--public-url`` the *running* daemon was
+    started with, so the link doubles as a mode probe. A link that does not
+    start with the configured public URL means the daemon is still in local
+    mode — usually because the remote settings were never applied, or the
+    apply failed. Handing that link to the extension silently flips it back
+    to "this machine" and then fails with "配对未完成", so it is refused here
+    with a message the panel can show verbatim.
+    """
+    settings = get_browser_settings()
+    remote = settings.get("mode") == MODE_REMOTE
+    public_url = str(settings.get("public_url") or "").strip().rstrip("/")
+
+    if remote and not public_url:
+        raise BrowserConnectionError(
+            "remote mode requires the public WebSocket URL",
+            hint=(
+                "fill in the (W)WS address your reverse proxy exposes, e.g. "
+                "wss://your-domain/bsk/extension, then apply"
+            ),
+            code="public_url_missing",
+        )
+
     argv = ["daemon", "pair", "--json"]
     code, out, err = await _run_bsk(argv, timeout=_ACTION_TIMEOUT_S)
     payload = _parse_bsk_json(out) or _parse_bsk_json(err)
@@ -341,7 +369,23 @@ async def create_pairing_link(origin: str = "") -> dict[str, Any]:
         link = out.splitlines()[0].strip() if out else ""
     if not link or "#" not in link:
         raise BrowserConnectionError(f"unexpected pairing output: {out[:200]}")
-    return {"pairing_link": link, "expires_in": _PAIR_EXPIRES_S}
+
+    if remote:
+        prefix = link.split("#", 1)[0].rstrip("/")
+        if prefix != public_url:
+            raise BrowserConnectionError(
+                f"daemon is still in local mode — its pairing link points at {prefix}",
+                hint=(
+                    "apply the remote settings first (the daemon restarts in server mode), "
+                    "then copy a fresh pairing link"
+                ),
+                code="mode_not_applied",
+            )
+    return {
+        "pairing_link": link,
+        "expires_in": _PAIR_EXPIRES_S,
+        "mode": settings.get("mode") or MODE_LOCAL,
+    }
 
 
 async def revoke_devices(device_id: str = "", *, revoke_all: bool = False) -> dict[str, Any]:

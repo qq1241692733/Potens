@@ -88,6 +88,13 @@ services:
       # the app actually listens on — only the host side is configurable.
       - "${DEEPTUTOR_BIND_HOST:-127.0.0.1}:${DEEPTUTOR_DOCKER_BACKEND_PORT:-8001}:8001"
       - "${DEEPTUTOR_BIND_HOST:-127.0.0.1}:${DEEPTUTOR_DOCKER_FRONTEND_PORT:-3782}:3782"
+      # BrowserSkill daemon in remote (server) mode. Only bound when the
+      # connection mode is switched to remote and the daemon listens on
+      # 0.0.0.0; the host reverse proxy then forwards /bsk/extension here
+      # (WebSocket upgrade required). Deliberately loopback-only and on its own
+      # bind variable: DEEPTUTOR_BIND_HOST is usually 0.0.0.0 in production, and
+      # the pairing endpoint must never be published straight to the internet.
+      - "${DEEPTUTOR_BSK_BIND_HOST:-127.0.0.1}:${DEEPTUTOR_BSK_PORT:-52801}:52800"
 
     volumes:
       # Everything Potens persists lives under ./data — one tree to mount

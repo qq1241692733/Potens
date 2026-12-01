@@ -205,6 +205,9 @@ export interface WaSettings {
 
 export interface SandboxStatus {
   isolated: boolean;
+  /** True when the server itself runs inside a container: the container is
+   *  the isolation boundary, so the per-user/systemd sandbox cannot apply. */
+  container?: boolean;
   user: string;
   root: string;
   reason: string;

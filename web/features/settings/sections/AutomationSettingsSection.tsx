@@ -174,7 +174,15 @@ export default function AutomationSettingsSection() {
 
       <Section
         title={tt("wa.settings.sandbox", "Execution sandbox", "执行沙箱")}
-        description={tt("wa.settings.sandboxDesc", "Scripts run as a dedicated low-privilege system user with memory / CPU / process limits, never as the server account.", "脚本以专用的低权限系统用户运行，并受内存 / CPU / 进程数限制，绝不使用服务进程账号。")}
+        description={tt(
+          "wa.settings.sandboxDesc",
+          sb.container
+            ? "Scripts run inside the application container, which is itself the isolation boundary. The dedicated system user and cgroup limits apply to host deployments only."
+            : "Scripts run as a dedicated low-privilege system user with memory / CPU / process limits, never as the server account.",
+          sb.container
+            ? "脚本在应用容器内执行，容器本身就是隔离边界；独立系统用户与 systemd 限额仅适用于宿主机部署。"
+            : "脚本以专用的低权限系统用户运行，并受内存 / CPU / 进程数限制，绝不使用服务进程账号。",
+        )}
         action={
           admin && (
             <Button size="sm" variant={ready ? "secondary" : "primary"} icon={setupRunning ? <Loader2 className="h-4 w-4 animate-spin" /> : <Wrench className="h-4 w-4" />} disabled={setupRunning} onClick={startSetup}>
@@ -185,11 +193,13 @@ export default function AutomationSettingsSection() {
       >
         <div className="rounded-xl border border-[var(--border)] p-4">
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-            <span className={cn("inline-flex items-center gap-1.5 text-sm font-medium", sb.isolated ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600")}>
+            <span className={cn("inline-flex items-center gap-1.5 text-sm font-medium", sb.isolated || sb.container ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600")}>
               <ShieldCheck className="h-4 w-4" />
               {sb.isolated
                 ? tt("wa.settings.isolated", "Isolated as user {{u}}", "已隔离：以用户 {{u}} 运行", { u: sb.user })
-                : tt("wa.settings.notIsolated", "Not isolated (runs in-process)", "未隔离（在服务进程内运行）")}
+                : sb.container
+                  ? tt("wa.settings.containerIsolated", "Runs in the app container (container = isolation boundary)", "容器内运行（隔离边界 = 容器）")
+                  : tt("wa.settings.notIsolated", "Not isolated (runs in-process)", "未隔离（在服务进程内运行）")}
             </span>
             <Flag ok={sb.node} label="Node.js" />
             <Flag ok={sb.chromium_installed} label="Chromium" />

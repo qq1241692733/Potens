@@ -41,6 +41,31 @@ import type {
 
 const POLL_INTERVAL_MS = 5000;
 
+/**
+ * The public (W)WS address this deployment would expose for remote pairing:
+ * same host the panel is served from, under ``/bsk/extension``. Seeding the
+ * field with it means "apply" works behind a normal TLS reverse proxy without
+ * the operator having to guess the shape of the URL — an example.com
+ * placeholder reads as a filled value and fails validation with a confusing
+ * "requires the public WebSocket URL" banner.
+ */
+function defaultPublicUrl(): string {
+  if (typeof window === "undefined") return "";
+  const { protocol, host } = window.location;
+  return `${protocol === "https:" ? "wss" : "ws"}://${host}/bsk/extension`;
+}
+
+function sameSettings(a: BrowserConnectionSettings | null, b: BrowserConnectionSettings | null): boolean {
+  if (!a || !b) return true;
+  return (
+    a.mode === b.mode &&
+    (a.public_url ?? "") === (b.public_url ?? "") &&
+    (a.listen ?? "") === (b.listen ?? "") &&
+    (a.tls_cert ?? "") === (b.tls_cert ?? "") &&
+    (a.tls_key ?? "") === (b.tls_key ?? "")
+  );
+}
+
 const CAPABILITIES: Array<{ icon: typeof Globe; labelKey: string; fallback: string }> = [
   { icon: Link2, labelKey: "webauto.browser.cap.openPage", fallback: "Open pages and follow links" },
   { icon: FileText, labelKey: "webauto.browser.cap.readPage", fallback: "Read page content and structure" },
@@ -52,8 +77,7 @@ const CAPABILITIES: Array<{ icon: typeof Globe; labelKey: string; fallback: stri
 
 export function BrowserConnectionPanel() {
   const { t } = useTranslation();
-  const [status, setStatus] = useState<BrowserConnectionStatus | null>(null);
-  const [loadError, setLoadError] = useState("");
+  const [status, setStatus] = useState<BrowserConnectionStatus | null>(null);  const [loadError, setLoadError] = useState("");
   const [busy, setBusy] = useState(false);
   const [pairing, setPairing] = useState("");
   const [copied, setCopied] = useState(false);
@@ -77,7 +101,20 @@ export function BrowserConnectionPanel() {
       if (!aliveRef.current) return;
       setStatus(next);
       setLoadError("");
-      setSettingsDraft((prev) => (draftDirtyRef.current && prev ? prev : next.settings));
+      // Seed the public URL the first time remote mode is opened, so the
+      // field shows the address this panel is actually served from instead
+      // of an example.com placeholder that looks filled but saves as empty.
+      const seeded: BrowserConnectionSettings = { ...next.settings };
+      if (seeded.mode === "remote") {
+        if (!(seeded.public_url ?? "").trim()) seeded.public_url = defaultPublicUrl();
+        // In a container the host reverse proxy can only reach a non-loopback
+        // listener; bsk then insists on TLS. On a desktop install the
+        // loopback default is correct, so only seed the container case.
+        if (!(seeded.listen ?? "").trim() && next.runtime?.container) {
+          seeded.listen = "0.0.0.0";
+        }
+      }
+      setSettingsDraft((prev) => (draftDirtyRef.current && prev ? prev : seeded));
     } catch (err) {
       if (aliveRef.current) {
         setLoadError(err instanceof Error ? err.message : String(err));
@@ -169,6 +206,11 @@ export function BrowserConnectionPanel() {
     try {
       await updateBrowserSettings(settingsDraft);
       draftDirtyRef.current = false;
+      // Any link generated before the restart belongs to the previous daemon
+      // (and, in local mode, to the wrong endpoint entirely) — drop it so the
+      // next copy produces a link that matches the mode just applied.
+      setPairing("");
+      setCopied(false);
       await restartBrowserDaemon();
       await refresh();
     } catch (err) {
@@ -191,6 +233,19 @@ export function BrowserConnectionPanel() {
   const daemon = status?.daemon ?? { running: false };
   const devices = status?.devices ?? [];
   const isRemote = (settingsDraft?.mode ?? "local") === "remote";
+  // Remote pairing is only meaningful once the daemon has actually restarted
+  // in server mode: a link generated before that points at 127.0.0.1 and the
+  // extension follows it back to "this machine", which is exactly the loop
+  // this panel used to let people walk into.
+  const draftUnapplied = !sameSettings(settingsDraft, status?.settings ?? null);
+  const publicUrl = (settingsDraft?.public_url ?? "").trim().replace(/\/+$/, "");
+  const pairBlockedReason: "" | "apply" | "url" = !isRemote
+    ? ""
+    : draftUnapplied
+      ? "apply"
+      : !publicUrl
+        ? "url"
+        : "";
   // Our own Potens Bridge build. The public stores ship the upstream extension,
   // which may speak a different protocol major than this daemon — pointing at
   // the packaged zip keeps the two in lockstep.
@@ -391,7 +446,7 @@ export function BrowserConnectionPanel() {
                 <div className="flex flex-wrap items-center gap-2">
                   <Button
                     size="sm"
-                    disabled={busy || !status?.enabled}
+                    disabled={busy || !status?.enabled || !!pairBlockedReason}
                     icon={
                       busy ? (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -433,6 +488,19 @@ export function BrowserConnectionPanel() {
                     </span>
                   )}
                 </div>
+                {pairBlockedReason && (
+                  <InlineAlert tone="warning">
+                    {pairBlockedReason === "apply"
+                      ? t("webauto.browser.pairNeedsApply", {
+                          defaultValue:
+                            "远程模式已修改但还没生效：先点右侧「应用并重启 daemon」，再复制配对链接——否则链接仍指向本机。",
+                        })
+                      : t("webauto.browser.pairNeedsUrl", {
+                          defaultValue:
+                            "先填写公开的 (W)WS 地址（一般是本站域名 + /bsk/extension），再复制配对链接。",
+                        })}
+                  </InlineAlert>
+                )}
                 {(copyFallback || pairing) && (
                   <input
                     ref={pairingInputRef}
@@ -505,14 +573,21 @@ export function BrowserConnectionPanel() {
           {isRemote && (
             <>
               <div>
-                <label className="mb-1 block text-xs font-medium text-muted-foreground">
-                  {t("webauto.browser.publicUrl", { defaultValue: "Public WebSocket URL" })}
-                </label>
+                <div className="mb-1 flex items-baseline justify-between gap-2">
+                  <label className="block text-xs font-medium text-muted-foreground">
+                    {t("webauto.browser.publicUrl", { defaultValue: "Public WebSocket URL" })}
+                  </label>
+                  <button
+                    type="button"
+                    className="text-[11px] text-primary hover:underline"
+                    onClick={() => editDraft({ public_url: defaultPublicUrl() })}
+                  >
+                    {t("webauto.browser.useThisOrigin", { defaultValue: "用当前地址" })}
+                  </button>
+                </div>
                 <input
                   className={cn(FORM_INPUT_CLASS, "font-mono text-xs")}
-                  placeholder={t("webauto.browser.publicUrlPlaceholder", {
-                    defaultValue: "wss://deeptutor.example.com/bsk/extension",
-                  })}
+                  placeholder="wss://<your-domain>/bsk/extension"
                   value={settingsDraft?.public_url ?? ""}
                   onChange={(e) =>
                     editDraft({ public_url: e.target.value })
@@ -521,7 +596,24 @@ export function BrowserConnectionPanel() {
                 <p className="mt-1 text-xs text-muted-foreground">
                   {t("webauto.browser.publicUrlHint", {
                     defaultValue:
-                      "Embedded into pairing links. Usually your reverse-proxied (TLS) address forwarding to the daemon.",
+                      "写进配对链接。反代需把该路径的 WebSocket 转发到 daemon（Upgrade / Connection 头不能丢）。",
+                  })}
+                </p>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-muted-foreground">
+                  {t("webauto.browser.listen", { defaultValue: "监听地址" })}
+                </label>
+                <input
+                  className={cn(FORM_INPUT_CLASS, "font-mono text-xs")}
+                  placeholder="127.0.0.1"
+                  value={settingsDraft?.listen ?? ""}
+                  onChange={(e) => editDraft({ listen: e.target.value })}
+                />
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {t("webauto.browser.listenHint", {
+                    defaultValue:
+                      "容器部署填 0.0.0.0（非回环监听必须配 TLS，证书在容器内的路径填在下面）；本机部署保持 127.0.0.1。",
                   })}
                 </p>
               </div>

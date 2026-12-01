@@ -63,9 +63,19 @@ _WINDOWS_ENV_KEYS = (
     "PROGRAMDATA", "PROGRAMFILES", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE",
 )
 
+def _in_container() -> bool:
+    """True when the server runs inside a container.
+
+    The privileged sandbox needs root, a dedicated ``dtrunner`` account and
+    systemd cgroup tooling — none of which exist in the shipped image, and all
+    of which are deliberate. In a container the boundary is the container, so
+    the panel says so instead of reporting three scary-looking "problems".
+    """
+    return os.path.exists("/.dockerenv") or bool(os.environ.get("KUBERNETES_SERVICE_HOST"))
+
+
 _PACKAGE_JSON = {
-    "name": "deeptutor-webauto-sandbox",
-    "private": True,
+    "name": "deeptutor-webauto-sandbox",    "private": True,
     "version": "1.0.0",
     "description": "Execution sandbox for Potens web automation (managed; do not edit).",
     "devDependencies": {"@playwright/test": PLAYWRIGHT_TEST_VERSION},
@@ -112,6 +122,10 @@ class Sandbox:
         )
         return {
             "isolated": self.isolated,
+            # A container is itself the isolation boundary: the per-user +
+            # systemd-run sandbox needs root, a dtrunner account and cgroup
+            # tooling that container images deliberately do not carry.
+            "container": _in_container(),
             "user": self.user or "",
             "root": str(self.root),
             "reason": self.reason,
@@ -436,6 +450,15 @@ def get_sandbox(fallback_root: Path) -> Sandbox:
             problems.append("systemd-run/setpriv not available")
         if problems:
             reason = "; ".join(problems)
+            if _in_container():
+                # Accurate, and not a deployment failure: the image runs as a
+                # non-root user on purpose, which is why the per-user sandbox
+                # cannot be used. Say that instead of listing three symptoms.
+                reason = (
+                    "容器内运行：镜像以非 root 用户启动，无法创建 dtrunner 或使用 "
+                    "systemd 限额，脚本在应用进程内执行——隔离边界是容器本身。"
+                    "需要按用户隔离请改用宿主机部署。"
+                )
             if mode == "on":
                 # Still return an object; executor refuses to run on mode=on.
                 reason = "REQUIRED but unavailable: " + reason

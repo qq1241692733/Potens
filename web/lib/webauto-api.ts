@@ -81,6 +81,8 @@ export interface BrowserConnectionStatus {
   };
   devices: BrowserDevice[];
   settings: BrowserConnectionSettings;
+  /** Where the server runs — used to seed the remote listener address. */
+  runtime?: { container?: boolean };
   min_extension_version: string;
   /** Our own Potens Bridge build, served from web/public/extensions/. Replaces
    *  the public store links so the shipped protocol always matches the daemon. */
