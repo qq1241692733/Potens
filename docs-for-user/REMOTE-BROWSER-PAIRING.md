@@ -44,6 +44,16 @@ location /bsk/extension {
 > `Upgrade` / `Connection` 两个头不能少，否则握手退化成普通 HTTP，浏览器报
 > "WebSocket closed before handshake"。
 
+**路径必须原样转发**：daemon 的端点就在 `--public-url` 给的那个路径上（实测
+`/bsk/extension` 返回 401 = 端点存在但缺令牌，`/` 返回 404）。所以 `proxy_pass`
+结尾**不要**加斜杠，否则前缀被剥掉、连到 404 上。
+
+验证反代通不通（401 就是通了，不是错误）：
+
+```bash
+curl -k -o /dev/null -w "%{http_code}\n" https://127.0.0.1:52801/bsk/extension
+```
+
 ### 2. 准备 daemon 用的证书（容器内）
 
 非回环监听 bsk 强制 TLS，证书要能在**容器里**读到。把证书目录挂进容器，例如
