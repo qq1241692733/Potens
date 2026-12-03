@@ -183,11 +183,16 @@ export default function WorkspaceSidebar() {
 
   const [pendingDeleteSession, setPendingDeleteSession] = useState<string | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
+  // A failed delete used to leave the dialog open with no explanation: the
+  // request threw, the catch was missing, and nothing on screen changed. Keep
+  // the reason visible so "cannot delete" is at least actionable.
+  const [deleteError, setDeleteError] = useState("");
 
   const confirmDeleteSession = useCallback(async () => {
     const sessionId = pendingDeleteSession;
     if (!sessionId) return;
     setDeleteBusy(true);
+    setDeleteError("");
     try {
       await deleteSession(sessionId, sessionWorkspaceId(sessions.find(item => item.session_id === sessionId)));
       setSessions((prev) =>
@@ -199,10 +204,13 @@ export default function WorkspaceSidebar() {
         navigateTask("/chat", router.push);
       }
       setPendingDeleteSession(null);
+    } catch (error) {
+      setDeleteError(error instanceof Error ? error.message : String(error));
+      void refreshSessions();
     } finally {
       setDeleteBusy(false);
     }
-  }, [pendingDeleteSession, cancelStreamingTurn, newSession, router, selectedSessionId, sessions]);
+  }, [pendingDeleteSession, cancelStreamingTurn, newSession, router, selectedSessionId, sessions, refreshSessions]);
 
   const handleOrganizeSession = useCallback(
     async (sessionId: string, patch: SessionOrganizationPatch) => {
@@ -246,7 +254,10 @@ export default function WorkspaceSidebar() {
         onNewWorkspaceChat={(workspaceId) => { void selectWorkspace(workspaceId, workspaceChatHref(workspaceId)); }}
         onSelectSession={handleSelectSession}
         onRenameSession={handleRenameSession}
-        onDeleteSession={setPendingDeleteSession}
+        onDeleteSession={(sessionId) => {
+          setDeleteError("");
+          setPendingDeleteSession(sessionId);
+        }}
         onOrganizeSession={handleOrganizeSession}
         footerSlot={(collapsed) => (
           <>
@@ -263,9 +274,17 @@ export default function WorkspaceSidebar() {
         tone="danger"
         busy={deleteBusy}
         onConfirm={() => void confirmDeleteSession()}
-        onCancel={() => setPendingDeleteSession(null)}
+        onCancel={() => {
+          setPendingDeleteSession(null);
+          setDeleteError("");
+        }}
       >
         {t("Permanently delete this chat and its tutor threads? This cannot be undone.")}
+        {deleteError && (
+          <p role="alert" className="mt-2 text-xs text-[var(--destructive)]">
+            {deleteError}
+          </p>
+        )}
       </ConfirmDialog>
     </>
   );

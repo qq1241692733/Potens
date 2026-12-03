@@ -92,6 +92,28 @@ export async function saveWorkspace(
   return result.workspace
 }
 
+/**
+ * Delete a workspace registration.
+ *
+ * `deleteFiles` (default) also removes the folder the catalogue manages, which
+ * is where that workspace's conversations live — unregistering alone would
+ * leave them on disk with nothing left to list them. A folder the user picked
+ * themselves is never deleted.
+ */
+export async function deleteWorkspace(
+  workspaceId: string,
+  deleteFiles = true
+): Promise<{ workspace_id: string; files_removed: boolean }> {
+  const result = await request<{ workspace_id: string; files_removed: boolean }>(
+    `${endpoint}/${encodeURIComponent(workspaceId)}?delete_files=${deleteFiles ? 'true' : 'false'}`,
+    { method: 'DELETE' }
+  )
+  invalidateClientCache('workspaces:')
+  invalidateClientCache('knowledge:')
+  notifySessionsChanged()
+  return result
+}
+
 export function workspaceChatHref(workspaceId: string): string {
   return `/chat?dt_workspace=${encodeURIComponent(workspaceId)}`
 }

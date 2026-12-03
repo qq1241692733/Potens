@@ -360,6 +360,21 @@ async def require_auth(
     return payload
 
 
+def _is_chat_cleanup(request, path: str) -> bool:
+    """True for requests that only remove the caller's own chat records.
+
+    Archiving a workspace makes it read-only, which is right for documents and
+    reports. Conversations are different: they live inside that folder, the
+    sidebar keeps listing them, and "delete this chat" is the only way to get
+    rid of one. Without this exemption such a chat can never be deleted —
+    archiving is reversible, so the user is stuck restoring a workspace they
+    archived on purpose just to clean up a single conversation.
+    """
+    if getattr(request, "method", "") != "DELETE":
+        return False
+    return path.startswith("/api/sessions/") or path.startswith("/ws/sessions/")
+
+
 def _install_request_workspace(request) -> None:
     from deeptutor.services.workspace.context import install_workspace_scope
     from deeptutor.services.workspace.models import WorkspaceError
@@ -403,6 +418,7 @@ def _install_request_workspace(request) -> None:
             not management
             and selected.archived
             and getattr(request, "method", "GET") not in {"GET", "HEAD", "OPTIONS"}
+            and not _is_chat_cleanup(request, path)
         ):
             raise WorkspaceError("Restore this workspace before changing its data.")
         # Management/migration requests acquire their own exclusive lease.

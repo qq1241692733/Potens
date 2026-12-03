@@ -2,13 +2,13 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
-import { Archive, ArchiveRestore, Folder, FolderInput, Globe2, Pencil, Plus, Settings2 } from 'lucide-react'
+import { Archive, ArchiveRestore, Folder, FolderInput, Globe2, Pencil, Plus, Settings2, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { SettingSection, SettingsPageHeader, inputClass, subPanelClass } from '@/components/settings/shared'
 import { WorkspaceResourcePicker } from '@/components/workspaces/WorkspaceResourcePicker'
 import { SystemWorkspaceSnapshot } from '@/components/workspaces/SystemWorkspaceSnapshot'
 import {
-  getWorkspaceCatalog, saveWorkspace, migrateWorkspace, workspaceChatHref, inheritedWorkspaceResources,
+  deleteWorkspace, getWorkspaceCatalog, saveWorkspace, migrateWorkspace, workspaceChatHref, inheritedWorkspaceResources,
   type WorkspaceCatalog, type ChatWorkspaceRegistration,
 } from '@/lib/workspaces-api'
 
@@ -24,6 +24,7 @@ function WorkspaceRow({ row, run, busy }: { row: ChatWorkspaceRegistration; run:
   const [name, setName] = useState(row.display_name)
   const [moving, setMoving] = useState(false)
   const [destination, setDestination] = useState('')
+  const [confirmingDelete, setConfirmingDelete] = useState(false)
   const custom = row.kind === 'workspace'
   const Icon = row.kind === 'system' ? Settings2 : row.kind === 'general' ? Globe2 : Folder
   const label = row.kind === 'system' ? t('System workspace') : row.kind === 'general' ? t('Default workspace') : row.display_name
@@ -43,6 +44,22 @@ function WorkspaceRow({ row, run, busy }: { row: ChatWorkspaceRegistration; run:
           {custom && <button type="button" className={actionClass} aria-label={t('Rename workspace')} title={t('Rename workspace')} onClick={() => { setName(row.display_name); setEditing(!editing); setMoving(false) }}><Pencil size={14} /></button>}
           <button type="button" className={actionClass} aria-label={t('Move folder')} title={t('Move folder')} onClick={() => { setMoving(!moving); setEditing(false); setDestination('') }}><FolderInput size={14} /></button>
           {custom && <button type="button" className={actionClass} aria-label={row.archived ? t('Restore workspace') : t('Archive workspace')} title={row.archived ? t('Restore workspace') : t('Archive workspace')} onClick={() => void run(() => saveWorkspace({ archived: !row.archived }, row.workspace_id))}>{row.archived ? <ArchiveRestore size={14} /> : <Archive size={14} />}</button>}
+          {custom && (
+            <button
+              type="button"
+              className={`${actionClass} hover:text-[var(--destructive)]`}
+              aria-label={t('Delete workspace')}
+              title={t('Delete workspace')}
+              onClick={() => {
+                setConfirmingDelete(!confirmingDelete)
+                setEditing(false)
+                setMoving(false)
+                setResourcesOpen(false)
+              }}
+            >
+              <Trash2 size={14} />
+            </button>
+          )}
         </div>
       </div>
       <div className="mt-1.5 min-w-0 sm:pl-[30px]">
@@ -55,6 +72,30 @@ function WorkspaceRow({ row, run, busy }: { row: ChatWorkspaceRegistration; run:
             <p className="text-xs text-[var(--muted-foreground)]">{t('Changes apply to subsequent turns. Existing conversations and files are kept.')}</p>
             <div className="flex gap-2"><button type="submit" className={primaryClass}>{t('Save')}</button><button type="button" className={actionClass} onClick={() => setResourcesOpen(false)}>{t('Cancel')}</button></div>
           </form>
+        )}
+        {confirmingDelete && (
+          <div className={`${subPanelClass} mt-3 space-y-3 p-4`}>
+            <p className="text-sm font-medium">{t('Delete this workspace?')}</p>
+            <p className="text-xs leading-relaxed text-[var(--muted-foreground)]">
+              {t('Conversations and generated files inside it are removed as well. This cannot be undone — archive instead if you only want it out of the sidebar.')}
+            </p>
+            <p className="text-xs leading-relaxed text-[var(--muted-foreground)]">
+              {t('If another program is holding files in that folder, the workspace is still removed but the folder may be left on disk.')}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--destructive)] px-3 py-2 text-sm text-white disabled:opacity-50"
+                disabled={busy}
+                onClick={async () => {
+                  if (await run(() => deleteWorkspace(row.workspace_id))) setConfirmingDelete(false)
+                }}
+              >
+                <Trash2 size={14} />{t('Delete workspace')}
+              </button>
+              <button type="button" className={actionClass} onClick={() => setConfirmingDelete(false)}>{t('Cancel')}</button>
+            </div>
+          </div>
         )}
         {editing && (
           <form className="mt-3 flex flex-wrap items-end gap-2" onSubmit={async event => { event.preventDefault(); if (await run(() => saveWorkspace({ name: name.trim() }, row.workspace_id))) setEditing(false) }}>

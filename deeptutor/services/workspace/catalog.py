@@ -360,6 +360,59 @@ class WorkspaceCatalogMixin:
             )
         return next(row for row in self.list_workspaces() if row["workspace_id"] == workspace_id)
 
+    def delete_workspace(
+        self, workspace_id: str, *, delete_files: bool = True
+    ) -> dict[str, Any]:
+        """Remove a workspace registration, and its managed folder.
+
+        Only user-created workspaces can be deleted: ``system`` is a read-only
+        configuration snapshot and ``general`` is the absence of a binding, so
+        removing either would break the workspace model itself.
+
+        Conversations live *inside* the workspace folder, which is why deleting
+        the registration alone is almost never what someone means by "delete
+        this workspace": the chats would linger on disk with nothing left to
+        list them. ``delete_files`` removes the folder when it is one we
+        created; a folder the user pointed at is left untouched.
+        """
+        self.assert_available()
+        try:
+            current_id = self.current_binding().workspace_id
+        except Exception:  # no active binding yet — nothing to protect
+            current_id = ""
+        if current_id == workspace_id:
+            raise WorkspaceError(
+                "Switch to another workspace before deleting this one."
+            )
+
+        with self._catalog_connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            record = conn.execute(
+                "SELECT payload FROM workspaces WHERE id = ?", (workspace_id,)
+            ).fetchone()
+            row = json.loads(record[0]) if record else None
+            if (
+                not row
+                or row.get("owner_id") != _owner_id()
+                or row.get("kind") != "workspace"
+            ):
+                raise WorkspaceError("Workspace not found.")
+            conn.execute("DELETE FROM workspaces WHERE id = ?", (workspace_id,))
+
+        files_removed = False
+        if delete_files:
+            target = Path(str(row.get("path") or ""))
+            try:
+                # Only ever recurse into a folder this catalogue manages; a
+                # user-picked directory may hold documents we did not create.
+                target.resolve().relative_to(self._managed_root())
+            except (ValueError, OSError):
+                target = Path()
+            if target.name and target.is_dir():
+                shutil.rmtree(target, ignore_errors=True)
+                files_removed = not target.exists()
+        return {"workspace_id": workspace_id, "files_removed": files_removed}
+
     def validate_chat_binding(
         self, workspace_id: str, *, existing: bool = False
     ) -> WorkspaceBinding:
